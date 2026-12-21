@@ -42,17 +42,23 @@ struct Host: Identifiable {
 }
 
 struct HostList {
-    let hosts: [Host]
+    let active: [Host]
+    let hidden: [Host]
 
-    init(aliases: [String], ports: [Forward], states: [Forward.ID: PortStatus]) {
+    init(aliases: [String], ports: [Forward], states: [Forward.ID: PortStatus], preferredHost: String? = nil) {
         let byHost = Dictionary(grouping: ports, by: \.host)
-        hosts = Set(aliases).union(byHost.keys)
+        var hosts = Set(aliases).union(byHost.keys)
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             .map { Host(id: $0, ports: byHost[$0] ?? [], states: states) }
-    }
 
-    var active: [Host] { hosts.filter(\.isActive) }
-    var hidden: [Host] { hosts.filter { !$0.isActive } }
+        // Promote the last host the user enabled within its current group.
+        if let preferredHost, let index = hosts.firstIndex(where: { $0.id == preferredHost }) {
+            let host = hosts.remove(at: index)
+            hosts.insert(host, at: 0)
+        }
+        active = hosts.filter(\.isActive)
+        hidden = hosts.filter { !$0.isActive }
+    }
 
     func visible(showAll: Bool) -> [Host] {
         showAll ? active + hidden : active

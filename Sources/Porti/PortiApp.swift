@@ -61,6 +61,7 @@ final class MenuModel: ObservableObject {
     private let sshExecutable: URL
     private var document: ForwardFile?
     private var sessions: [String: HostSession] = [:]
+    private(set) var preferredHost: String?
 
     init(directory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh"),
          sshExecutable: URL = URL(fileURLWithPath: "/usr/bin/ssh")) {
@@ -68,7 +69,9 @@ final class MenuModel: ObservableObject {
         self.sshExecutable = sshExecutable
     }
 
-    var list: HostList { HostList(aliases: aliases, ports: ports, states: states) }
+    var list: HostList {
+        HostList(aliases: aliases, ports: ports, states: states, preferredHost: preferredHost)
+    }
 
     func refresh() {
         loginEnabled = SMAppService.mainApp.status == .enabled
@@ -87,6 +90,7 @@ final class MenuModel: ObservableObject {
         document = file
         ports = file.ports
         let enabled = Dictionary(grouping: ports.filter(\.enabled), by: \.host)
+        if let preferredHost, enabled[preferredHost] == nil { self.preferredHost = nil }
         for host in Set(sessions.keys).subtracting(enabled.keys) {
             sessions.removeValue(forKey: host)?.stop()
         }
@@ -103,7 +107,12 @@ final class MenuModel: ObservableObject {
     func update(_ change: (inout ForwardFile) throws -> Void) throws {
         guard var file = document else { throw PortiError(error ?? "Reopen the menu to reload your ports.") }
         try change(&file)
-        try apply(file.save())
+        let saved = try file.save()
+        let enabled = Set(ports.filter(\.enabled).map(\.id))
+        if let started = saved.ports.first(where: { $0.enabled && !enabled.contains($0.id) }) {
+            preferredHost = started.host
+        }
+        apply(saved)
         error = nil
     }
 

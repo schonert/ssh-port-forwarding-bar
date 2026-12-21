@@ -56,13 +56,13 @@ In Terminal, run `ssh homelab` to check that you can sign in. Type `exit` to dis
 
 Suppose a website is running on port `3000` on `homelab`. Port forwarding lets you open it on your Mac by sending traffic through SSH to the remote computer.
 
-1. Click **»** in the menu bar. **No active ports** is normal on first launch.
-2. Choose **Other hosts**, expand **homelab**, and click **Add port**.
+1. Click **»** in the menu bar and choose **See all hosts**.
+2. Expand **homelab** and click **Add port**.
 3. Enter `3000` in **Local**. Leave **Remote** blank to use the same port on both computers. Add an optional label and press Return.
 4. Once the port is active, open `http://127.0.0.1:3000` in your Mac’s browser.
 
 <p align="center">
-  <img src="assets/all-hosts.png" alt="Other hosts expanded in dark mode with Add port available under homelab" width="350" valign="top">
+  <img src="assets/all-hosts.png" alt="Active and inactive hosts in dark mode with Add port available under homelab" width="350" valign="top">
   <img src="assets/add-port.png" alt="Adding a port to homelab in light mode with Local, Remote, and Label fields" width="350" valign="top">
 </p>
 
@@ -72,7 +72,7 @@ Suppose a website is running on port `3000` on `homelab`. Port forwarding lets y
 
 The [compact menu](assets/active-hosts.png) shows only hosts with at least one open local port. Expand a host to see all its saved ports, including those you’ve switched off.
 
-Turn off the last active port and the host moves to **Other hosts** with the same controls and saved settings. Choose **Active only** to return to the compact menu.
+**See all hosts** lists active hosts first. When you start a forward, the host moves to the top once SSH confirms the listener. Turn off its last active port and the host returns to the inactive list with the same controls and saved settings. Choose **Active only** or reopen the menu to return to the compact view.
 
 | Task | Menu control |
 | --- | --- |
@@ -99,7 +99,7 @@ Keep `~/.ssh/port_forwarding` out of SSH `Include` directives so other sessions 
 
 | What you see | What to check |
 | --- | --- |
-| A host is missing | Look under **Other hosts**. Use a named alias such as `Host homelab` in your SSH config. Wildcards like `Host *` won’t appear. |
+| A host is missing | Look under **See all hosts**. Use a named alias such as `Host homelab` in your SSH config. Wildcards like `Host *` won’t appear. |
 | **Connection issue** | Click the warning to read the error. Test your alias with `ssh -o BatchMode=yes homelab` in Terminal. Once SSH works without prompts, click **Retry**. |
 | The port is active but the page won’t load | SSH opened the port on your Mac. Check that the website is running on the remote computer and that **Remote** matches its port. |
 
@@ -130,6 +130,14 @@ Run `./packaging/package.sh` to create the universal disk image and checksum in 
 [Bug reports](https://github.com/schonert/ssh-port-forwarding-bar/issues), documentation fixes, and pull requests are welcome. Include your macOS version, what you tried, and what happened. Replace private hostnames, addresses, and usernames with examples in logs and screenshots. Never share credentials or private keys.
 
 Run `swift test` before pushing. Bump [VERSION](VERSION) for app or packaging changes.
+
+### Menu QA
+
+`swift test` checks the menu in a reused macOS window with synthetic hosts. It opens the host list, hides and reopens the window, then compares the window position, size and rendered image with the first open. It also checks that keyboard focus clears on close. A separate test starts a forward at the bottom of a long list using a fake SSH executable and checks the order and scroll position.
+
+For visual review, download the **menu-screenshots** artifact from the build or run `PORTI_SCREENSHOTS=.build/menu-screenshots swift test`. Compare **first-open-9** with **reopened-9**, check the disclosure arrows and footer in **hosts-9** and **hosts-30**, and verify that **promoted** shows the new listener above the other hosts.
+
+### Releases
 
 The [build workflow](.github/workflows/build.yml) tests and packages pull requests and pushes to `main`. Once a push to `main` passes these checks, the workflow tags the tested commit and publishes the disk image, checksum, and license once per version.
 

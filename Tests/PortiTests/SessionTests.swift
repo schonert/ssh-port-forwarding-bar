@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Porti
 
@@ -70,6 +71,52 @@ final class SessionTests: XCTestCase {
             XCTAssertTrue(menu.list.hidden.allSatisfy { $0.ports.isEmpty })
             XCTAssertEqual(try String(contentsOf: config), original)
             XCTAssertNil(menu.error)
+        }
+    }
+
+    func testStartingTheLastHostScrollsItAboveExistingListeners() async throws {
+        try await withStub { stub, directory in
+            let aliases = (1...30).map { "node-\($0)" }
+            let config = "Host " + aliases.joined(separator: " ") + "\n"
+            try config.write(to: directory.appendingPathComponent("config"), atomically: true, encoding: .utf8)
+            let model = MenuModel(directory: directory, sshExecutable: stub)
+            defer { model.stop() }
+            model.refresh()
+            let first = try Forward.make(host: "node-2", local: "8080", remote: "", label: "Website")
+            let last = try Forward.make(host: "node-30", local: "8081", remote: "", label: "Preview")
+            try model.update { try $0.put(first, replacing: nil) }
+            try await waitFor { model.list.active.count == 1 }
+            let menu = MenuFixture(MenuPanel(model: model, showAll: true))
+            defer { menu.window.orderOut(nil) }
+            try await menu.waitForHeight(in: 520...560)
+            let scroll = try XCTUnwrap(menu.find(NSScrollView.self))
+            let document = try XCTUnwrap(scroll.documentView)
+            document.scroll(NSPoint(x: 0, y: document.bounds.height - scroll.contentSize.height))
+            // Let SwiftUI update hit testing after the AppKit scroll.
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertGreaterThan(scroll.documentVisibleRect.minY, 400)
+            let collapsedHeight = document.bounds.height
+            let bottomRow = NSPoint(x: 75, y: collapsedHeight - 15)
+            try menu.click(at: document.convert(bottomRow, to: nil))
+            try await waitFor {
+                document.bounds.height > collapsedHeight && scroll.documentVisibleRect.maxY >= document.bounds.height - 1
+            }
+            try menu.capture("expanded-bottom")
+
+            try model.update { try $0.put(last, replacing: nil) }
+            XCTAssertEqual(model.list.active.map(\.id), [first.host])
+            XCTAssertEqual(model.list.hidden.first?.id, last.host)
+            try await waitFor { model.list.active.count == 2 }
+            XCTAssertEqual(model.list.active.map(\.id), [last.host, first.host])
+            XCTAssertEqual(model.list.visible(showAll: true).map(\.id),
+                           [last.host, first.host] + aliases.filter { $0 != last.host && $0 != first.host })
+            try await waitFor { menu.find(NSScrollView.self)?.documentVisibleRect.minY == 0 }
+            try menu.capture("promoted")
+
+            model.toggle([last])
+            XCTAssertEqual(model.list.active.map(\.id), [first.host])
+            XCTAssertEqual(model.list.hidden.last?.id, last.host)
+            XCTAssertEqual(model.list.hidden.last?.ports.first?.enabled, false)
         }
     }
 

@@ -8,9 +8,8 @@ struct MenuPanel: View {
 
     var body: some View {
         let list = model.list
-        let hidden = list.hidden
-        let issues = hidden.filter(\.hasError)
-        let connecting = hidden.contains(where: \.connecting)
+        let issues = list.hidden.filter(\.hasError)
+        let connecting = list.hidden.contains(where: \.connecting)
         VStack(spacing: 4) {
             if let error = model.error {
                 MenuWarning(message: error)
@@ -18,23 +17,25 @@ struct MenuPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
             }
-            ViewThatFits(in: .vertical) {
-                rows(list, hasStatus: !issues.isEmpty || connecting)
-                    .fixedSize(horizontal: false, vertical: true)
-                ScrollView {
-                    rows(list, hasStatus: !issues.isEmpty || connecting)
+            if list.active.isEmpty && list.hidden.isEmpty {
+                introduction("No SSH hosts", detail: "Add a Host entry to ~/.ssh/config.")
+            } else if showAll || !list.active.isEmpty {
+                hostList(list)
+            } else if issues.isEmpty && !connecting {
+                if model.ports.isEmpty {
+                    introduction("Forward your first port", detail: "Choose an SSH host, then click Add port.")
+                } else {
+                    introduction("No active ports", detail: "Choose a host to turn on a saved port.")
                 }
-                .scrollIndicatorsFlash(onAppear: true)
-                .frame(height: 420)
             }
-            .frame(maxHeight: 420)
 
             if !showAll && !issues.isEmpty {
                 Button {
                     expanded.formUnion(issues.map(\.id))
                     showAll = true
                 } label: {
-                    Text("Connection issue").menuRow()
+                    Label("Connection issue", systemImage: "exclamationmark.triangle")
+                        .menuRow()
                 }
                 .accessibilityHint("Show connection errors")
             } else if !showAll && connecting {
@@ -43,20 +44,29 @@ struct MenuPanel: View {
                     .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                     .padding(.horizontal, 10)
             }
-            if showAll || !hidden.isEmpty {
+            if showAll || !list.hidden.isEmpty {
                 Button {
                     showAll.toggle()
                     if !showAll { draft = nil }
                 } label: {
-                    HStack(spacing: 10) {
-                        Text(showAll ? "Active only" : "Other hosts")
-                        Spacer()
-                        if !showAll {
-                            Text("\(hidden.count)")
-                                .font(.callout).foregroundStyle(.menuDetail)
+                    HStack(spacing: 8) {
+                        if showAll {
+                            Image(systemName: "chevron.backward")
+                            Text(list.active.isEmpty ? "Back" : "Active only")
+                        } else {
+                            Text("See all hosts")
+                            Spacer()
+                            Text("\(list.active.count + list.hidden.count)")
+                                .font(.callout.monospacedDigit())
+                            Image(systemName: "chevron.forward")
                         }
                     }
+                    .font(.body.weight(.medium))
+                    .imageScale(.small)
+                    .foregroundStyle(.tint)
                     .menuRow()
+                    .background(Color.accentColor.opacity(!showAll && list.active.isEmpty ? 0.1 : 0),
+                                in: RoundedRectangle(cornerRadius: 8))
                 }
             }
             Divider().padding(.horizontal, 10)
@@ -67,10 +77,30 @@ struct MenuPanel: View {
         .padding(8)
         .frame(width: 350)
         .fixedSize(horizontal: false, vertical: true)
-        .onDisappear {
-            showAll = false
-            draft = nil
+        .background(MenuWindowFit(onHide: resetMenu))
+        .onDisappear(perform: resetMenu)
+    }
+
+    private func resetMenu() {
+        showAll = false
+        draft = nil
+        expanded.formIntersection(model.list.active.map(\.id))
+    }
+
+    private func introduction(_ title: String, detail: String) -> some View {
+        HStack(spacing: 12) {
+            Image(nsImage: ForwardIcon.menuBar)
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(Color(white: 0.1), in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
+                Text(detail).font(.callout).foregroundStyle(.menuDetail)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
     }
 
     private var footer: some View {
@@ -93,26 +123,56 @@ struct MenuPanel: View {
         }
     }
 
-    private func rows(_ list: HostList, hasStatus: Bool) -> some View {
-        VStack(spacing: 4) {
-            if list.hosts.isEmpty {
-                empty("No SSH hosts", detail: "Add a host to ~/.ssh/config.")
-            } else if !showAll && list.active.isEmpty && !hasStatus {
-                empty("No active ports", detail: nil)
-            }
-            ForEach(list.visible(showAll: showAll)) { host in
-                hostSection(host)
+    private func hostList(_ list: HostList) -> some View {
+        let visible = list.visible(showAll: showAll)
+        let rows = VStack(spacing: 2) {
+            ForEach(visible) { host in
+                VStack(spacing: 2) {
+                    if showAll && host.id == list.active.first?.id {
+                        heading("Active", count: list.active.count)
+                    } else if showAll && host.id == list.hidden.first?.id {
+                        heading(list.active.isEmpty ? "SSH hosts" : "Inactive", count: list.hidden.count)
+                            .padding(.top, list.active.isEmpty ? 0 : 6)
+                    }
+                    hostSection(host)
+                }
+                .id(host.id)
             }
         }
+        return ViewThatFits(in: .vertical) {
+            rows.fixedSize(horizontal: false, vertical: true)
+            ScrollViewReader { reader in
+                ScrollView { rows }
+                    .scrollIndicatorsFlash(onAppear: true)
+                    .frame(height: 420)
+                    .onChange(of: visible.map(\.id)) { old, new in
+                        guard draft == nil, let host = model.preferredHost,
+                              let index = new.firstIndex(of: host),
+                              index < (old.firstIndex(of: host) ?? old.count) else { return }
+                        reader.scrollTo(host, anchor: .top)
+                    }
+                    .onChange(of: expanded) { old, new in
+                        if let host = new.subtracting(old).first { reader.scrollTo(host) }
+                    }
+                    .onChange(of: draft?.host, initial: true) { _, host in
+                        if let host { reader.scrollTo(host) }
+                    }
+            }
+        }
+        .frame(maxHeight: 420)
     }
 
-    private func empty(_ title: String, detail: String?) -> some View {
-        VStack(spacing: 6) {
-            Text(title).font(.headline)
-            if let detail { Text(detail).font(.callout).foregroundStyle(.menuDetail) }
+    private func heading(_ title: String, count: Int) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text("\(count)").monospacedDigit()
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
+        .font(.callout.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .accessibilityAddTraits(.isHeader)
     }
 
     private func hostSection(_ host: Host) -> some View {
@@ -128,24 +188,32 @@ struct MenuPanel: View {
                         expanded.insert(host.id)
                     }
                 } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: open ? "chevron.down" : "chevron.forward")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 10)
                         Text(host.id)
-                            .font(.system(size: 14, weight: .semibold))
+                            .fontWeight(host.isActive || open ? .semibold : .regular)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                            .foregroundStyle(host.isActive || open ? Color.primary : .menuDetail)
+                        Spacer(minLength: 0)
                         if host.isActive {
-                            Text("\(host.activeCount) active")
-                                .font(.callout).foregroundStyle(.menuDetail).fixedSize()
+                            HStack(spacing: 5) {
+                                Circle().fill(.green).frame(width: 7, height: 7)
+                                Text("\(host.activeCount) active")
+                            }
+                            .font(.callout).foregroundStyle(.menuDetail).fixedSize()
                         }
                         if !open && host.hasError {
                             Text("Connection issue").font(.callout).foregroundStyle(.menuDetail).fixedSize()
                         } else if !open && host.connecting && !host.isActive {
                             Text("Connecting…").font(.callout).foregroundStyle(.menuDetail).fixedSize()
+                        } else if !open && !host.isActive && !host.ports.isEmpty {
+                            Text("\(host.ports.count) saved").font(.callout).foregroundStyle(.menuDetail).fixedSize()
                         }
-                        Spacer(minLength: 0)
                     }
-                    .frame(minHeight: 34)
+                    .frame(minHeight: 30)
                     .contentShape(Rectangle())
                 }
                 .help(open ? "Collapse \(host.id)" : "Expand \(host.id)")
@@ -162,7 +230,7 @@ struct MenuPanel: View {
                     .accessibilityLabel(allOn ? "Disable all ports" : "Enable all ports")
                 }
             }
-            .menuRow(height: 36, trailing: showPower ? 6 : 10)
+            .menuRow(height: 30, trailing: showPower ? 6 : 10)
 
             if open {
                 let hasMappings = host.ports.contains { $0.local != $0.remote }
@@ -179,9 +247,13 @@ struct MenuPanel: View {
                     editor(draft)
                 } else {
                     Button { draft = Draft(host: host.id) } label: {
-                        Text("Add port")
-                            .font(.body.weight(.medium))
-                            .menuRow()
+                        HStack(spacing: 8) {
+                            Image(systemName: "plus").imageScale(.small).frame(width: 10)
+                            Text("Add port")
+                        }
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.tint)
+                        .menuRow()
                     }
                 }
             }

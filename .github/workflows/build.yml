@@ -30,7 +30,17 @@ jobs:
           fi
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
       - name: Test
+        env:
+          PORTI_SCREENSHOTS: .build/menu-screenshots
         run: swift test
+      - name: Save synthetic menu screenshots for review
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: menu-screenshots
+          path: .build/menu-screenshots/*.png
+          if-no-files-found: error
+          overwrite: true
       - name: Build universal disk image
         run: |
           ./packaging/package.sh
