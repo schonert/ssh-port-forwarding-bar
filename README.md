@@ -123,7 +123,7 @@ open ".build/SSH Port Forwarding Bar.app"
 
 To update a local installation, quit the app and run `./update-local`. This builds your working copy, including uncommitted changes, and replaces the app in `/Applications`. For a per-user installation, run `./update-local --applications-dir ~/Applications`.
 
-Run `./packaging/package.sh` to create the universal disk image and checksum in `.build/packages/`.
+To create the universal disk image and checksum, run `./packaging/package.sh` with Python 3.10 or later installed. The script installs `dmgbuild` in a virtual environment under `.build/` and writes the release files to `.build/packages/`.
 
 ## Contributing and releases
 
