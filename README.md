@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/cover-night.jpg">
-  <img src="assets/cover.jpg" alt="SSH Port Forwarding Bar showing two active forwards and one disabled port on devbox" width="100%">
+  <img src="assets/cover.jpg" alt="SSH Port Forwarding Bar with a green dot and “2 active” beside devbox and the host power button on the right" width="100%">
 </picture>
 
 # SSH Port Forwarding Bar

@@ -176,7 +176,6 @@ struct MenuPanel: View {
                             .foregroundStyle(host.isConfigured && !active ? Color.menuInactive : .primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        Spacer(minLength: 0)
                         if active {
                             HStack(spacing: 5) {
                                 Circle().fill(.green).frame(width: 7, height: 7)
@@ -184,6 +183,7 @@ struct MenuPanel: View {
                             }
                             .font(.callout).foregroundStyle(.menuDetail).fixedSize()
                         }
+                        Spacer(minLength: 0)
                         if !open && host.hasError {
                             Text("Connection issue").font(.callout).foregroundStyle(.menuDetail).fixedSize()
                         } else if !open && host.connecting && !active {
