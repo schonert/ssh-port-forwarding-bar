@@ -1,0 +1,28 @@
+# Swift Package Manager and Xcode
+.build/
+.swiftpm/
+/build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+*.xcarchive/
+*.dSYM/
+
+# Local builds and release downloads
+*.app/
+*.dmg
+/packages/
+/SHA256SUMS.txt
+
+# Local SSH data and signing keys
+.ssh/
+/port_forwarding
+*.pem
+*.key
+*.p12
+*.p8
+
+# macOS metadata
+.DS_Store
+._*

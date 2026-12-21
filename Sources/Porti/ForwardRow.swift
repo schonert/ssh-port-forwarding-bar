@@ -1,0 +1,135 @@
+import SwiftUI
+
+struct ForwardRow: View {
+    let port: Forward
+    let status: PortStatus
+    let hasMappings: Bool
+    let model: MenuModel
+    let edit: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.pixelLength) private var pixelLength
+    @State private var hovering = false
+
+    private var mapping: String {
+        port.local == port.remote ? "\(port.local)" : "\(port.local) → \(port.remote)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5 * pixelLength) {
+                details
+                Toggle("Enable port \(String(port.local))", isOn: Binding(
+                    get: { port.enabled }, set: { _ in model.toggle([port]) }
+                ))
+                .toggleStyle(MenuSwitchStyle(showsLabel: false))
+            }
+            .padding(.horizontal, 10)
+            .contentShape(Rectangle())
+            .background(.primary.opacity(hovering ? 0.065 : 0), in: RoundedRectangle(cornerRadius: 8))
+            .onHover { hovering = $0 }
+            .onDisappear { hovering = false }
+
+            if status == .connecting {
+                Text("Connecting…")
+                    .font(.callout)
+                    .foregroundStyle(.menuDetail)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 6)
+            } else if case .failed(let reason) = status {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(reason).foregroundStyle(.menuDetail).textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    Button("Retry") { model.retry(port.host) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .fixedSize()
+                }
+                .font(.callout)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 6)
+            }
+        }
+    }
+
+    private var details: some View {
+        let reveal = Animation.easeOut(duration: hovering ? 0.15 : 0.12)
+        return Button(action: edit) {
+            HStack(spacing: 10) {
+                Text(verbatim: mapping)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(port.enabled ? Color.primary : .menuDetail)
+                    .fixedSize()
+                    .frame(minWidth: hasMappings ? 104 : 44, alignment: .leading)
+                ForwardLabel(text: port.label, hovering: hovering)
+                    .foregroundStyle(.menuDetail)
+            }
+            .frame(height: 32)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Edit port \(mapping) \(port.label)")
+        .accessibilityAction(named: "Delete port") { model.remove(port) }
+        .onDeleteCommand { model.remove(port) }
+        .help(reduceMotion ? port.label : "")
+        .padding(.leading, hovering ? 26 : 0)
+        .animation(reduceMotion ? nil : reveal, value: hovering)
+        .overlay(alignment: .leading) {
+            Button(role: .destructive) { model.remove(port) } label: {
+                Image(systemName: "trash")
+                    .modifier(MenuIconTarget(color: .secondary, hoverColor: .red))
+            }
+            .accessibilityLabel("Delete port \(String(port.local))")
+            .help("Delete port \(String(port.local))")
+            .disabled(!hovering)
+            .allowsHitTesting(hovering)
+            .accessibilityHidden(!hovering)
+            .opacity(hovering ? 1 : 0)
+            .offset(x: hovering ? -4 : -16)
+            .animation(reduceMotion ? nil : reveal, value: hovering)
+        }
+    }
+}
+
+private struct ForwardLabel: View {
+    let text: String
+    let hovering: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var textWidth: CGFloat = 0
+    @State private var offset: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { area in
+            let overflow = max(0, textWidth - area.size.width)
+            let fadeWidth: CGFloat = overflow > 0 ? 28 : 0
+            // Scroll the last characters all the way out of the fade.
+            let travel = hovering && !reduceMotion ? overflow + fadeWidth : 0
+            Text(verbatim: text)
+                .fixedSize()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 }
+                .offset(x: -offset)
+                .frame(width: area.size.width, height: area.size.height, alignment: .leading)
+                .mask {
+                    HStack(spacing: 0) {
+                        LinearGradient(colors: [offset > 0 ? .clear : .black, .black],
+                                       startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 12)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: offset > 0)
+                        Color.black
+                        LinearGradient(colors: [.black, .black.opacity(0.9), .black.opacity(0.1), .clear],
+                                       startPoint: .leading, endPoint: .trailing)
+                            .frame(width: fadeWidth)
+                    }
+                }
+                .task(id: travel) {
+                    guard travel > 0 else {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { offset = 0 }
+                        return
+                    }
+                    // Let the reveal finish and ignore a pointer passing through the menu.
+                    do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+                    withAnimation(.linear(duration: max(0.35, travel / 36))) { offset = travel }
+                }
+        }
+        .allowsHitTesting(false)
+    }
+}
