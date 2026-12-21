@@ -58,11 +58,11 @@ struct ForwardRow: View {
             HStack(spacing: 10) {
                 Text(verbatim: mapping)
                     .font(.body.weight(.medium))
-                    .foregroundStyle(port.enabled ? Color.primary : .menuDetail)
+                    .foregroundStyle(status == .listening ? Color.primary : .menuInactive)
                     .fixedSize()
                     .frame(minWidth: hasMappings ? 104 : 44, alignment: .leading)
                 ForwardLabel(text: port.label, hovering: hovering)
-                    .foregroundStyle(.menuDetail)
+                    .foregroundStyle(status == .listening ? Color.menuDetail : .menuInactive)
             }
             .frame(height: 32)
             .contentShape(Rectangle())

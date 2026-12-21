@@ -51,24 +51,27 @@ final class SessionTests: XCTestCase {
             let menu = MenuModel(directory: directory, sshExecutable: stub)
             defer { menu.stop() }
             menu.refresh()
-            XCTAssertTrue(menu.list.active.isEmpty)
+            XCTAssertTrue(menu.list.configured.isEmpty)
             XCTAssertEqual(menu.list.visible(showAll: true).map(\.id), ["demo", "idle"])
             try menu.update { try $0.put(a, replacing: nil) }
-            XCTAssertTrue(menu.list.active.isEmpty)
-            try await waitFor { menu.list.active.first?.id == "demo" }
+            XCTAssertEqual(menu.list.configured.first?.connecting, true)
+            try await waitFor { menu.list.configured.first?.isActive == true }
             menu.toggle([a])
-            XCTAssertTrue(menu.list.active.isEmpty)
-            XCTAssertEqual(menu.list.hidden.first?.ports.first?.enabled, false)
+            XCTAssertEqual(menu.list.visible(showAll: false).map(\.id), ["demo"])
+            XCTAssertEqual(menu.list.configured.first?.isActive, false)
+            XCTAssertEqual(menu.list.configured.first?.ports.first?.enabled, false)
             var edited = b
             edited.enabled = false
             try menu.update { try $0.put(edited, replacing: a.id) }
             menu.refresh()
-            XCTAssertEqual(menu.list.hidden.first?.ports, [edited])
+            XCTAssertEqual(menu.list.configured.first?.ports, [edited])
             menu.toggle([edited])
-            try await waitFor { menu.list.active.first?.ports == [self.b] }
+            try await waitFor { menu.list.configured.first?.isActive == true }
+            XCTAssertEqual(menu.list.configured.first?.ports, [b])
             menu.remove(b)
-            XCTAssertTrue(menu.list.active.isEmpty)
-            XCTAssertTrue(menu.list.hidden.allSatisfy { $0.ports.isEmpty })
+            XCTAssertTrue(menu.list.configured.isEmpty)
+            XCTAssertEqual(menu.list.other.map(\.id), ["demo", "idle"])
+            XCTAssertNil(menu.preferredHost)
             XCTAssertEqual(try String(contentsOf: config), original)
             XCTAssertNil(menu.error)
         }
@@ -85,7 +88,7 @@ final class SessionTests: XCTestCase {
             let first = try Forward.make(host: "node-2", local: "8080", remote: "", label: "Website")
             let last = try Forward.make(host: "node-30", local: "8081", remote: "", label: "Preview")
             try model.update { try $0.put(first, replacing: nil) }
-            try await waitFor { model.list.active.count == 1 }
+            try await waitFor { model.list.configured.first?.isActive == true }
             let menu = MenuFixture(MenuPanel(model: model, showAll: true))
             defer { menu.window.orderOut(nil) }
             try await menu.waitForHeight(in: 520...560)
@@ -104,19 +107,18 @@ final class SessionTests: XCTestCase {
             try menu.capture("expanded-bottom")
 
             try model.update { try $0.put(last, replacing: nil) }
-            XCTAssertEqual(model.list.active.map(\.id), [first.host])
-            XCTAssertEqual(model.list.hidden.first?.id, last.host)
-            try await waitFor { model.list.active.count == 2 }
-            XCTAssertEqual(model.list.active.map(\.id), [last.host, first.host])
+            XCTAssertEqual(model.list.configured.map(\.id), [last.host, first.host])
+            XCTAssertEqual(model.list.configured.first?.connecting, true)
+            try await waitFor { model.list.configured.allSatisfy(\.isActive) }
             XCTAssertEqual(model.list.visible(showAll: true).map(\.id),
                            [last.host, first.host] + aliases.filter { $0 != last.host && $0 != first.host })
             try await waitFor { menu.find(NSScrollView.self)?.documentVisibleRect.minY == 0 }
             try menu.capture("promoted")
 
             model.toggle([last])
-            XCTAssertEqual(model.list.active.map(\.id), [first.host])
-            XCTAssertEqual(model.list.hidden.last?.id, last.host)
-            XCTAssertEqual(model.list.hidden.last?.ports.first?.enabled, false)
+            XCTAssertEqual(model.list.configured.map(\.id), [last.host, first.host])
+            XCTAssertEqual(model.list.configured.first?.ports.first?.enabled, false)
+            XCTAssertEqual(model.list.configured.map(\.isActive), [false, true])
         }
     }
 

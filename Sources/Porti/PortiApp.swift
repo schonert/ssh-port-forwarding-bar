@@ -90,7 +90,7 @@ final class MenuModel: ObservableObject {
         document = file
         ports = file.ports
         let enabled = Dictionary(grouping: ports.filter(\.enabled), by: \.host)
-        if let preferredHost, enabled[preferredHost] == nil { self.preferredHost = nil }
+        if let preferredHost, !ports.contains(where: { $0.host == preferredHost }) { self.preferredHost = nil }
         for host in Set(sessions.keys).subtracting(enabled.keys) {
             sessions.removeValue(forKey: host)?.stop()
         }

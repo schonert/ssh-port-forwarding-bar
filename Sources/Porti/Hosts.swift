@@ -30,6 +30,7 @@ struct Host: Identifiable {
         port.enabled ? states[port.id] ?? .connecting : .off
     }
 
+    var isConfigured: Bool { !ports.isEmpty }
     var activeCount: Int { ports.filter { status($0) == .listening }.count }
     var isActive: Bool { activeCount > 0 }
     var connecting: Bool { ports.contains { status($0) == .connecting } }
@@ -42,8 +43,8 @@ struct Host: Identifiable {
 }
 
 struct HostList {
-    let active: [Host]
-    let hidden: [Host]
+    let configured: [Host]
+    let other: [Host]
 
     init(aliases: [String], ports: [Forward], states: [Forward.ID: PortStatus], preferredHost: String? = nil) {
         let byHost = Dictionary(grouping: ports, by: \.host)
@@ -51,17 +52,17 @@ struct HostList {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             .map { Host(id: $0, ports: byHost[$0] ?? [], states: states) }
 
-        // Promote the last host the user enabled within its current group.
+        // Keep the most recently enabled host first while it has saved forwards.
         if let preferredHost, let index = hosts.firstIndex(where: { $0.id == preferredHost }) {
             let host = hosts.remove(at: index)
             hosts.insert(host, at: 0)
         }
-        active = hosts.filter(\.isActive)
-        hidden = hosts.filter { !$0.isActive }
+        configured = hosts.filter(\.isConfigured)
+        other = hosts.filter { !$0.isConfigured }
     }
 
     func visible(showAll: Bool) -> [Host] {
-        showAll ? active + hidden : active
+        showAll ? configured + other : configured
     }
 }
 

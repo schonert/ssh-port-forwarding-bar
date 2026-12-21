@@ -3,13 +3,11 @@ import SwiftUI
 struct MenuPanel: View {
     @ObservedObject var model: MenuModel
     @State var showAll = false
-    @State var expanded: Set<String> = []
+    @State var expansionOverrides: [String: Bool] = [:]
     @State var draft: Draft?
 
     var body: some View {
         let list = model.list
-        let issues = list.hidden.filter(\.hasError)
-        let connecting = list.hidden.contains(where: \.connecting)
         VStack(spacing: 4) {
             if let error = model.error {
                 MenuWarning(message: error)
@@ -17,34 +15,15 @@ struct MenuPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
             }
-            if list.active.isEmpty && list.hidden.isEmpty {
+            if list.configured.isEmpty && list.other.isEmpty {
                 introduction("No SSH hosts", detail: "Add a Host entry to ~/.ssh/config.")
-            } else if showAll || !list.active.isEmpty {
+            } else if showAll || !list.configured.isEmpty {
                 hostList(list)
-            } else if issues.isEmpty && !connecting {
-                if model.ports.isEmpty {
-                    introduction("Forward your first port", detail: "Choose an SSH host, then click Add port.")
-                } else {
-                    introduction("No active ports", detail: "Choose a host to turn on a saved port.")
-                }
+            } else {
+                introduction("Forward your first port", detail: "Choose an SSH host, then click Add port.")
             }
 
-            if !showAll && !issues.isEmpty {
-                Button {
-                    expanded.formUnion(issues.map(\.id))
-                    showAll = true
-                } label: {
-                    Label("Connection issue", systemImage: "exclamationmark.triangle")
-                        .menuRow()
-                }
-                .accessibilityHint("Show connection errors")
-            } else if !showAll && connecting {
-                Text("Connecting…")
-                    .foregroundStyle(.menuDetail)
-                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                    .padding(.horizontal, 10)
-            }
-            if showAll || !list.hidden.isEmpty {
+            if showAll || !list.other.isEmpty {
                 Button {
                     showAll.toggle()
                     if !showAll { draft = nil }
@@ -52,11 +31,11 @@ struct MenuPanel: View {
                     HStack(spacing: 8) {
                         if showAll {
                             Image(systemName: "chevron.backward")
-                            Text(list.active.isEmpty ? "Back" : "Active only")
+                            Text(list.configured.isEmpty ? "Back" : "Configured only")
                         } else {
                             Text("See all hosts")
                             Spacer()
-                            Text("\(list.active.count + list.hidden.count)")
+                            Text("\(list.configured.count + list.other.count)")
                                 .font(.callout.monospacedDigit())
                             Image(systemName: "chevron.forward")
                         }
@@ -65,7 +44,7 @@ struct MenuPanel: View {
                     .imageScale(.small)
                     .foregroundStyle(.tint)
                     .menuRow()
-                    .background(Color.accentColor.opacity(!showAll && list.active.isEmpty ? 0.1 : 0),
+                    .background(Color.accentColor.opacity(!showAll && list.configured.isEmpty ? 0.1 : 0),
                                 in: RoundedRectangle(cornerRadius: 8))
                 }
             }
@@ -84,7 +63,7 @@ struct MenuPanel: View {
     private func resetMenu() {
         showAll = false
         draft = nil
-        expanded.formIntersection(model.list.active.map(\.id))
+        expansionOverrides.removeAll()
     }
 
     private func introduction(_ title: String, detail: String) -> some View {
@@ -128,11 +107,11 @@ struct MenuPanel: View {
         let rows = VStack(spacing: 2) {
             ForEach(visible) { host in
                 VStack(spacing: 2) {
-                    if showAll && host.id == list.active.first?.id {
-                        heading("Active", count: list.active.count)
-                    } else if showAll && host.id == list.hidden.first?.id {
-                        heading(list.active.isEmpty ? "SSH hosts" : "Inactive", count: list.hidden.count)
-                            .padding(.top, list.active.isEmpty ? 0 : 6)
+                    if showAll && host.id == list.configured.first?.id {
+                        heading("Configured", count: list.configured.count)
+                    } else if showAll && host.id == list.other.first?.id {
+                        heading(list.configured.isEmpty ? "SSH hosts" : "Other SSH hosts", count: list.other.count)
+                            .padding(.top, list.configured.isEmpty ? 0 : 6)
                     }
                     hostSection(host)
                 }
@@ -151,8 +130,10 @@ struct MenuPanel: View {
                               index < (old.firstIndex(of: host) ?? old.count) else { return }
                         reader.scrollTo(host, anchor: .top)
                     }
-                    .onChange(of: expanded) { old, new in
-                        if let host = new.subtracting(old).first { reader.scrollTo(host) }
+                    .onChange(of: expansionOverrides) { old, new in
+                        if let host = new.first(where: { $0.value && old[$0.key] != true }) {
+                            reader.scrollTo(host.key)
+                        }
                     }
                     .onChange(of: draft?.host, initial: true) { _, host in
                         if let host { reader.scrollTo(host) }
@@ -176,17 +157,14 @@ struct MenuPanel: View {
     }
 
     private func hostSection(_ host: Host) -> some View {
-        let open = expanded.contains(host.id)
-        let showPower = open && !host.ports.isEmpty
+        let open = expansionOverrides[host.id] ?? host.isConfigured
+        let showPower = open && host.isConfigured
+        let active = host.isActive
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button {
-                    if open {
-                        expanded.remove(host.id)
-                        if draft?.host == host.id { draft = nil }
-                    } else {
-                        expanded.insert(host.id)
-                    }
+                    expansionOverrides[host.id] = !open
+                    if open && draft?.host == host.id { draft = nil }
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: open ? "chevron.down" : "chevron.forward")
@@ -194,11 +172,12 @@ struct MenuPanel: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 10)
                         Text(host.id)
-                            .fontWeight(host.isActive || open ? .semibold : .regular)
+                            .fontWeight(active || open ? .semibold : .regular)
+                            .foregroundStyle(host.isConfigured && !active ? Color.menuInactive : .primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer(minLength: 0)
-                        if host.isActive {
+                        if active {
                             HStack(spacing: 5) {
                                 Circle().fill(.green).frame(width: 7, height: 7)
                                 Text("\(host.activeCount) active")
@@ -207,9 +186,9 @@ struct MenuPanel: View {
                         }
                         if !open && host.hasError {
                             Text("Connection issue").font(.callout).foregroundStyle(.menuDetail).fixedSize()
-                        } else if !open && host.connecting && !host.isActive {
+                        } else if !open && host.connecting && !active {
                             Text("Connecting…").font(.callout).foregroundStyle(.menuDetail).fixedSize()
-                        } else if !open && !host.isActive && !host.ports.isEmpty {
+                        } else if !open && !active && host.isConfigured {
                             Text("\(host.ports.count) saved").font(.callout).foregroundStyle(.menuDetail).fixedSize()
                         }
                     }
@@ -224,7 +203,7 @@ struct MenuPanel: View {
                     Button { model.toggle(host.ports) } label: {
                         Image(systemName: "power")
                             .fontWeight(.medium)
-                            .modifier(MenuIconTarget(color: allOn ? .accentColor : .menuDetail))
+                            .modifier(MenuIconTarget(color: allOn && active ? .accentColor : .menuDetail))
                     }
                     .help(allOn ? "Disable all ports" : "Enable all ports")
                     .accessibilityLabel(allOn ? "Disable all ports" : "Enable all ports")
@@ -343,6 +322,7 @@ struct MenuIconTarget: ViewModifier {
 
 extension ShapeStyle where Self == Color {
     static var menuDetail: Color { .primary.opacity(0.74) }
+    static var menuInactive: Color { .primary.opacity(0.64) }
 }
 
 private extension View {

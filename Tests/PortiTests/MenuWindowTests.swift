@@ -17,8 +17,38 @@ final class MenuWindowTests: XCTestCase {
         let port = try Forward.make(host: "node-9", local: "8081", remote: "", label: "Preview")
         model.ports = [port]
         model.states = [port.id: .listening]
-        try await checkReopen(MenuPanel(model: model, expanded: [port.host]), name: "active",
+        try await checkReopen(MenuPanel(model: model), name: "active",
                               compactHeight: 210...250, allHeight: 490...560)
+    }
+
+    func testDisablingLastPortKeepsHostExpandedAndReopeningRestoresDefault() async throws {
+        let model = makeModel(count: 2)
+        var port = try Forward.make(host: "node-2", local: "8081", remote: "", label: "Preview", enabled: false)
+        model.ports = [port]
+        let menu = MenuFixture(MenuPanel(model: model))
+        defer { menu.window.orderOut(nil) }
+        try await menu.waitForHeight(in: 210...250)
+        let expandedHeight = menu.window.frame.height
+        let inactive = try menu.capture("only-port-off")
+
+        port.enabled = true
+        model.ports = [port]
+        model.states = [port.id: .listening]
+        try await menu.waitForHeight(in: expandedHeight...expandedHeight)
+        XCTAssertEqual(menu.find(NSSwitch.self)?.state, .on)
+        port.enabled = false
+        model.ports = [port]
+        model.states = [:]
+        try await menu.waitForHeight(in: expandedHeight...expandedHeight)
+        XCTAssertEqual(menu.find(NSSwitch.self)?.state, .off)
+
+        try menu.click(at: NSPoint(x: 70, y: expandedHeight - 26))
+        try await menu.waitForHeight(in: 140...180)
+        menu.window.orderOut(nil)
+        try await menu.waitForHeight(in: expandedHeight...expandedHeight)
+        menu.window.orderBack(nil)
+        try await menu.waitForHeight(in: expandedHeight...expandedHeight)
+        XCTAssertEqual(try menu.capture("only-port-reopened"), inactive)
     }
 
     private func makeModel(count: Int) -> MenuModel {

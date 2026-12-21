@@ -62,7 +62,7 @@ Suppose a website is running on port `3000` on `homelab`. Port forwarding lets y
 4. Once the port is active, open `http://127.0.0.1:3000` in your Mac’s browser.
 
 <p align="center">
-  <img src="assets/all-hosts.png" alt="Active and inactive hosts in dark mode with Add port available under homelab" width="350" valign="top">
+  <img src="assets/all-hosts.png" alt="Configured and other SSH hosts in dark mode with Add port available under homelab" width="350" valign="top">
   <img src="assets/add-port.png" alt="Adding a port to homelab in light mode with Local, Remote, and Label fields" width="350" valign="top">
 </p>
 
@@ -70,9 +70,11 @@ Suppose a website is running on port `3000` on `homelab`. Port forwarding lets y
 
 ## Manage ports
 
-The [compact menu](assets/active-hosts.png) shows only hosts with at least one open local port. Expand a host to see all its saved ports, including those you’ve switched off.
+Every host with a saved forward appears in the [main menu](assets/active-hosts.png) and expands by default. Switching off the last port keeps the host in place. Click a host name to collapse or expand it.
 
-**See all hosts** lists active hosts first. When you start a forward, the host moves to the top once SSH confirms the listener. Turn off its last active port and the host returns to the inactive list with the same controls and saved settings. Choose **Active only** or reopen the menu to return to the compact view.
+A forward appears gray until SSH confirms it’s listening on your Mac. A host appears gray when none of its forwards are listening. You can still edit or switch on gray ports.
+
+Choose **See all hosts** to find SSH aliases without saved forwards. Starting a forward moves its host to the top of **Configured**. Choose **Configured only** or reopen the menu to return to your saved forwards.
 
 | Task | Menu control |
 | --- | --- |
@@ -100,7 +102,7 @@ Keep `~/.ssh/port_forwarding` out of SSH `Include` directives so other sessions 
 | What you see | What to check |
 | --- | --- |
 | A host is missing | Look under **See all hosts**. Use a named alias such as `Host homelab` in your SSH config. Wildcards like `Host *` won’t appear. |
-| **Connection issue** | Click the warning to read the error. Test your alias with `ssh -o BatchMode=yes homelab` in Terminal. Once SSH works without prompts, click **Retry**. |
+| **Connection issue** | Expand the host to read the error under the port. Test your alias with `ssh -o BatchMode=yes homelab` in Terminal. Once SSH works without prompts, click **Retry**. |
 | The port is active but the page won’t load | SSH opened the port on your Mac. Check that the website is running on the remote computer and that **Remote** matches its port. |
 
 ## Build from source
