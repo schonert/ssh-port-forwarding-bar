@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MenuPanel: View {
     @ObservedObject var model: MenuModel
+    var updates: AppUpdates?
     @State var showAll = false
     @State var expansionOverrides: [String: Bool] = [:]
     @State var draft: Draft?
@@ -89,6 +90,8 @@ struct MenuPanel: View {
             ))
             .toggleStyle(MenuSwitchStyle(showsLabel: true))
             .menuRow()
+
+            if let updates { UpdateRow(updates: updates) }
 
             Button { NSApplication.shared.terminate(nil) } label: {
                 HStack(spacing: 10) {
@@ -246,6 +249,45 @@ struct MenuPanel: View {
             .id(entry.id)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
+    }
+}
+
+private struct UpdateRow: View {
+    @ObservedObject var updates: AppUpdates
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: updates.check) {
+                if let version = updates.availableVersion {
+                    Text("Update to \(version)…")
+                        .foregroundStyle(.tint)
+                        .lineLimit(1)
+                        .menuRow()
+                } else {
+                    Text("Check for Updates…").menuRow()
+                }
+            }
+            .disabled(!updates.canCheck)
+
+            Menu {
+                Toggle("Check automatically", isOn: Binding(
+                    get: { updates.checksAutomatically }, set: updates.setAutomaticChecks
+                ))
+                Toggle("Download and install on quit", isOn: Binding(
+                    get: { updates.installsOnQuit }, set: updates.setInstallOnQuit
+                ))
+                .disabled(!updates.checksAutomatically)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .modifier(MenuIconTarget(color: .menuDetail))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .padding(.trailing, 6)
+            .accessibilityLabel("Update settings")
+            .help("Update settings")
+        }
     }
 }
 

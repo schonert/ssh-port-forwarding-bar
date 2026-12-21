@@ -4,12 +4,12 @@ import ServiceManagement
 import SwiftUI
 
 @main
-struct PortiApp: App {
+struct SSHPortForwardingBarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
 
     var body: some Scene {
         MenuBarExtra {
-            MenuPanel(model: delegate.model)
+            MenuPanel(model: delegate.model, updates: delegate.updates)
                 .onAppear { delegate.model.refresh() }
         } label: {
             Image(nsImage: ForwardIcon.menuBar)
@@ -22,12 +22,15 @@ struct PortiApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = MenuModel()
+    // Only the distribution bundle has a feed. Local builds stay on update-local.
+    let updates = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil ? nil : AppUpdates()
     private let network = NWPathMonitor()
     private var offline = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         model.refresh()
+        updates?.start()
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil
         )
@@ -105,7 +108,7 @@ final class MenuModel: ObservableObject {
     }
 
     func update(_ change: (inout ForwardFile) throws -> Void) throws {
-        guard var file = document else { throw PortiError(error ?? "Reopen the menu to reload your ports.") }
+        guard var file = document else { throw ForwardingError(error ?? "Reopen the menu to reload your ports.") }
         try change(&file)
         let saved = try file.save()
         let enabled = Set(ports.filter(\.enabled).map(\.id))

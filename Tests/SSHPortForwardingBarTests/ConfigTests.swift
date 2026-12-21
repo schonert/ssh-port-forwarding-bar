@@ -1,5 +1,5 @@
 import XCTest
-@testable import Porti
+@testable import SSHPortForwardingBar
 
 final class ConfigTests: XCTestCase {
     private var directory: URL!

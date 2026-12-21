@@ -26,6 +26,14 @@ SSH Port Forwarding Bar is in early development and requires **macOS 14 or later
 3. Continue only if you see `ssh-port-forwarding-bar-macos-universal.dmg: OK`. Open the disk image and drag **SSH Port Forwarding Bar** into **Applications**.
 4. Open the app from **Applications**. Look for the double chevron **»** in the menu bar.
 
+### Updates
+
+If you’re running 0.1.14 or earlier, install the latest DMG once to get the updater. Starting with 0.1.15, the app asks on first launch whether it can check for updates daily and download them automatically.
+
+Choose **Check for Updates…** in the menu bar to check now. When an update is available, the button shows the new version. Use the **…** button beside it to change automatic checks and **Download and install on quit**.
+
+Installing immediately restarts the app and interrupts active tunnels. If you enable automatic downloads, the app can install a verified update when you quit. Enabled ports reconnect the next time you open the app.
+
 ### macOS first launch
 
 The app is signed ad hoc and hasn’t been notarized by Apple.
@@ -85,7 +93,7 @@ Choose **See all hosts** to find SSH aliases without saved forwards. Starting a 
 
 ## Settings and privacy
 
-The app leaves `~/.ssh/config` unchanged. It saves your forwards in `~/.ssh/port_forwarding`, a plain-text file you can edit directly. The app has no accounts, telemetry, or cloud service.
+The app leaves `~/.ssh/config` unchanged. It saves your forwards in `~/.ssh/port_forwarding`, a plain-text file you can edit directly. The app has no accounts or telemetry. Update checks contact GitHub Releases and send no SSH configuration, port details, or credentials.
 
 ```sshconfig
 Host homelab
@@ -107,7 +115,7 @@ Keep `~/.ssh/port_forwarding` out of SSH `Include` directives so other sessions 
 
 ## Build from source
 
-The app uses Swift, SwiftUI, and Swift Package Manager with no third-party package dependencies. With Xcode installed, clone the repository and run the app from Terminal.
+The app uses Swift and SwiftUI. Swift Package Manager fetches [Sparkle](https://sparkle-project.org/) for updates. With Xcode installed, clone the repository and run the app from Terminal.
 
 ```sh
 git clone https://github.com/schonert/ssh-port-forwarding-bar.git
@@ -123,7 +131,7 @@ swift test
 open ".build/SSH Port Forwarding Bar.app"
 ```
 
-To update a local installation, quit the app and run `./update-local`. This builds your working copy, including uncommitted changes, and replaces the app in `/Applications`. For a per-user installation, run `./update-local --applications-dir ~/Applications`.
+Automatic updates are disabled for `swift run`, `./make-app.sh`, and `./update-local`. To update a local installation, quit the app and run `./update-local`. This builds your working copy, including uncommitted changes, and replaces the app in `/Applications`. For a per-user installation, run `./update-local --applications-dir ~/Applications`.
 
 To create the universal disk image and checksum, run `./packaging/package.sh` with Python 3.10 or later installed. The script installs `dmgbuild` in a virtual environment under `.build/` and writes the release files to `.build/packages/`.
 
@@ -137,11 +145,13 @@ Run `swift test` before pushing. Bump [VERSION](VERSION) for app or packaging ch
 
 `swift test` checks the menu in a reused macOS window with synthetic hosts. It opens the host list, hides and reopens the window, then compares the window position, size and rendered image with the first open. It also checks that keyboard focus clears on close. A separate test starts a forward at the bottom of a long list using a fake SSH executable and checks the order and scroll position.
 
-For visual review, download the **menu-screenshots** artifact from the build or run `PORTI_SCREENSHOTS=.build/menu-screenshots swift test`. Compare **first-open-9** with **reopened-9**, check the disclosure arrows and footer in **hosts-9** and **hosts-30**, and verify that **promoted** shows the new listener above the other hosts.
+For visual review, download the **menu-screenshots** artifact from the build or run `SSH_PORT_FORWARDING_BAR_SCREENSHOTS=.build/menu-screenshots swift test`. Compare **first-open-9** with **reopened-9**, check the disclosure arrows and footer in **hosts-9** and **hosts-30**, and verify that **promoted** shows the new listener above the other hosts.
 
 ### Releases
 
-The [build workflow](.github/workflows/build.yml) tests and packages pull requests and pushes to `main`. Once a push to `main` passes these checks, the workflow tags the tested commit and publishes the disk image, checksum, and license once per version.
+The [build workflow](.github/workflows/build.yml) tests and packages pull requests and pushes to `main`. Once a push to `main` passes, the release job signs the DMG and Sparkle feed, verifies both signatures, and publishes the disk image, `appcast.xml`, checksum, and license once per version. The app reads the feed from the latest GitHub release. The feed points to the exact version’s DMG.
+
+The app embeds [the public update key](packaging/sparkle.pub). The matching private key is stored in the maintainer’s Keychain as **SSH Port Forwarding Bar — Sparkle signing key** under the account `com.github.schonert.ssh-port-forwarding-bar`. GitHub Actions uses the `SPARKLE_PRIVATE_KEY` secret in the `sparkle` environment, restricted to `main`. Pull requests need no signing secret. Keep a secure backup of the signing key. Replacing it without [planning key rotation](https://sparkle-project.org/documentation/#rotating-signing-keys) can prevent existing installations from updating.
 
 ## License and disclaimer
 

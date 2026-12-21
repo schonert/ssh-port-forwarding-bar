@@ -1,6 +1,6 @@
 import Foundation
 
-struct PortiError: LocalizedError {
+struct ForwardingError: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
@@ -12,11 +12,11 @@ extension Forward {
         let local = local.trimmingCharacters(in: .whitespaces)
         let remote = remote.trimmingCharacters(in: .whitespaces)
         guard SSHConfig.isAlias(host), !label.contains(where: \.isNewline), !label.contains("\0") else {
-            throw PortiError("Use a single line for the host and label.")
+            throw ForwardingError("Use a single line for the host and label.")
         }
         guard let source = UInt16(local), source > 0,
               let destination = UInt16(remote.isEmpty ? local : remote), destination > 0 else {
-            throw PortiError("Enter a port from 1 to 65535.")
+            throw ForwardingError("Enter a port from 1 to 65535.")
         }
         return Forward(host: host, local: source, remote: destination,
                        label: label.trimmingCharacters(in: .whitespaces), enabled: enabled)
@@ -50,7 +50,7 @@ struct ForwardFile {
             let words = parts[0].split(whereSeparator: \.isWhitespace)
             guard let keyword = words.first?.lowercased() else { continue }
             if disabled && keyword != "localforward" { continue }
-            let invalid = PortiError("Check line \(index + 1) of \(url.lastPathComponent). Use one alias per Host and loopback LocalForward entries.")
+            let invalid = ForwardingError("Check line \(index + 1) of \(url.lastPathComponent). Use one alias per Host and loopback LocalForward entries.")
             switch keyword {
             case "host":
                 guard words.count == 2, SSHConfig.isAlias(String(words[1])) else { throw invalid }
@@ -67,7 +67,7 @@ struct ForwardFile {
                                                    label: parts.count == 2 ? String(parts[1]) : "",
                                                    enabled: !disabled) else { throw invalid }
                 guard positions[port.id] == nil else {
-                    throw PortiError("Duplicate local port \(port.local) for \(host) on line \(index + 1).")
+                    throw ForwardingError("Duplicate local port \(port.local) for \(host) on line \(index + 1).")
                 }
                 positions[port.id] = index
                 ports.append(port)
@@ -79,7 +79,7 @@ struct ForwardFile {
 
     private static func read(_ url: URL) throws -> String {
         if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
-            throw PortiError("Use a regular file for \(url.lastPathComponent).")
+            throw ForwardingError("Use a regular file for \(url.lastPathComponent).")
         }
         do {
             return try String(contentsOf: url, encoding: .utf8)
@@ -105,11 +105,11 @@ struct ForwardFile {
 
     mutating func put(_ port: Forward, replacing old: Forward.ID?) throws {
         guard positions[port.id] == nil || old == port.id else {
-            throw PortiError("Port \(port.local) is already saved for \(port.host).")
+            throw ForwardingError("Port \(port.local) is already saved for \(port.host).")
         }
         if let old {
             guard let index = positions[old], old.host == port.host else {
-                throw PortiError("This port has changed. Reopen the menu.")
+                throw ForwardingError("This port has changed. Reopen the menu.")
             }
             lines[index] = String(lines[index].prefix(while: \.isWhitespace)) + port.line
         } else if let block = blocks[port.host] {
@@ -129,17 +129,17 @@ struct ForwardFile {
     /// Commit one menu action. Refuse stale edits instead of clobbering changes made in an editor.
     func save() throws -> ForwardFile {
         guard try Self.read(url) == original else {
-            throw PortiError("The forwards file changed. Reopen the menu and try again.")
+            throw ForwardingError("The forwards file changed. Reopen the menu and try again.")
         }
         let directory = url.deletingLastPathComponent()
         let files = FileManager.default
         try files.createDirectory(at: directory, withIntermediateDirectories: true,
                                   attributes: [.posixPermissions: 0o700])
-        let staged = directory.appendingPathComponent(".porti-\(UUID().uuidString)")
+        let staged = directory.appendingPathComponent(".port_forwarding-\(UUID().uuidString)")
         defer { try? files.removeItem(at: staged) }
         let data = Data(lines.joined(separator: "\n").utf8)
         guard files.createFile(atPath: staged.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-            throw PortiError("Could not save \(url.lastPathComponent). Check permissions.")
+            throw ForwardingError("Could not save \(url.lastPathComponent). Check permissions.")
         }
         if rename(staged.path, url.path) != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         return try ForwardFile(url: url)

@@ -5,10 +5,13 @@ let package = Package(
     name: "SSH Port Forwarding Bar",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "SSH Port Forwarding Bar", targets: ["Porti"]),
+        .executable(name: "SSH Port Forwarding Bar", targets: ["SSHPortForwardingBar"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0"),
     ],
     targets: [
-        .executableTarget(name: "Porti"),
-        .testTarget(name: "PortiTests", dependencies: ["Porti"]),
+        .executableTarget(name: "SSHPortForwardingBar", dependencies: ["Sparkle"]),
+        .testTarget(name: "SSHPortForwardingBarTests", dependencies: ["SSHPortForwardingBar"]),
     ]
 )

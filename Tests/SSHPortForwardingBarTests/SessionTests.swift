@@ -1,6 +1,6 @@
 import AppKit
 import XCTest
-@testable import Porti
+@testable import SSHPortForwardingBar
 
 @MainActor
 final class SessionTests: XCTestCase {
@@ -12,7 +12,7 @@ final class SessionTests: XCTestCase {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(20))
         }
-        throw PortiError("Timed out waiting for a change in SSH state.")
+        throw ForwardingError("Timed out waiting for a change in SSH state.")
     }
 
     private func withStub(_ body: (URL, URL) async throws -> Void) async throws {

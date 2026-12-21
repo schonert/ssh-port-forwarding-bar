@@ -1,5 +1,5 @@
 import XCTest
-@testable import Porti
+@testable import SSHPortForwardingBar
 
 final class HostListTests: XCTestCase {
     let web = Forward(host: "web", local: 3000, remote: 3001, label: "Website", enabled: true)

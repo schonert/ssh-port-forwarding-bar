@@ -31,7 +31,7 @@ jobs:
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
       - name: Test
         env:
-          PORTI_SCREENSHOTS: .build/menu-screenshots
+          SSH_PORT_FORWARDING_BAR_SCREENSHOTS: .build/menu-screenshots
         run: swift test
       - name: Save synthetic menu screenshots for review
         if: always()
@@ -60,7 +60,8 @@ jobs:
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: macos-15
+    environment: sparkle
     timeout-minutes: 10
     permissions:
       contents: write
@@ -73,7 +74,8 @@ jobs:
         with:
           name: ssh-port-forwarding-bar
           path: packages
-      - name: Publish each version once
+      - name: Check whether this version needs publishing
+        id: publish
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -97,8 +99,24 @@ jobs:
             echo "Inspect the existing $TAG before publishing." >&2
             exit 1
           fi
-          cd packages
-          sha256sum --check SHA256SUMS.txt
+          (cd packages && shasum -a 256 -c SHA256SUMS.txt)
+          echo "needed=true" >> "$GITHUB_OUTPUT"
+      - name: Resolve pinned Sparkle tools
+        if: steps.publish.outputs.needed == 'true'
+        run: swift package --force-resolved-versions resolve
+      - name: Sign and verify the update and feed
+        if: steps.publish.outputs.needed == 'true'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: ./packaging/sign-update.sh packages
+      - name: Publish each version once
+        if: steps.publish.outputs.needed == 'true'
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
           gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes \
             --notes "macOS 14+ · Apple silicon and Intel. [Installation and first launch]($GITHUB_SERVER_URL/$GH_REPO/blob/$TAG/README.md#install)" \
-            ssh-port-forwarding-bar-macos-universal.dmg SHA256SUMS.txt ../LICENSE
+            ssh-port-forwarding-bar-macos-universal.dmg appcast.xml SHA256SUMS.txt ../LICENSE

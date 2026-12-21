@@ -1,9 +1,35 @@
 import SwiftUI
 import XCTest
-@testable import Porti
+@testable import SSHPortForwardingBar
 
 @MainActor
 final class MenuWindowTests: XCTestCase {
+    func testUpdateReminderKeepsMenuSizeAndActivePorts() async throws {
+        let model = makeModel(count: 2)
+        let port = try Forward.make(host: "node-2", local: "8081", remote: "", label: "Preview")
+        model.ports = [port]
+        model.states = [port.id: .listening]
+
+        // Don't start Sparkle or contact the release feed in menu tests.
+        let updates = AppUpdates()
+        let menu = MenuFixture(MenuPanel(model: model, updates: updates))
+        defer { menu.window.orderOut(nil) }
+        try await menu.waitForHeight(in: 250...280)
+        let frame = menu.window.frame
+        let idle = try menu.capture("check-for-updates")
+        XCTAssertTrue(updates.supportsGentleScheduledUpdateReminders)
+
+        updates.availableVersion = "1.2.3"
+        try await menu.waitForHeight(in: frame.height...frame.height)
+        XCTAssertNotEqual(try menu.capture("update-available"), idle)
+        XCTAssertEqual(menu.window.frame, frame)
+        XCTAssertTrue(model.list.configured.first?.isActive == true)
+
+        updates.standardUserDriverWillFinishUpdateSession()
+        try await menu.waitForHeight(in: frame.height...frame.height)
+        XCTAssertEqual(try menu.capture("update-dismissed"), idle)
+    }
+
     func testReopeningAfterBrowsingHostsRestoresCompactFrame() async throws {
         for count in [9, 30] {
             let model = makeModel(count: count)
@@ -152,7 +178,7 @@ final class MenuFixture {
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        if let path = ProcessInfo.processInfo.environment["PORTI_SCREENSHOTS"] {
+        if let path = ProcessInfo.processInfo.environment["SSH_PORT_FORWARDING_BAR_SCREENSHOTS"] {
             let folder = URL(fileURLWithPath: path, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try png.write(to: folder.appendingPathComponent(name + ".png"))

@@ -1,6 +1,6 @@
 import SwiftUI
 import XCTest
-@testable import Porti
+@testable import SSHPortForwardingBar
 
 @MainActor
 final class MenuRenderTests: XCTestCase {

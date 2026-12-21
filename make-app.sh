@@ -5,22 +5,32 @@ cd "$(dirname "$0")"
 version=$(cat VERSION)
 name="SSH Port Forwarding Bar"
 app=".build/$name.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" .build/AppIcon.iconset
-if [ "$#" -eq 1 ] && [ "$1" = "--universal" ]; then
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks" .build/AppIcon.iconset
+build_executable() {
+    swift build -c release -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' "$@"
+}
+if [ "$#" -eq 1 ] && { [ "$1" = "--universal" ] || [ "$1" = "--distribution" ]; }; then
     for arch in arm64 x86_64; do
-        swift build -c release --arch "$arch"
+        build_executable --arch "$arch"
     done
     xcrun lipo -create ".build/arm64-apple-macosx/release/$name" ".build/x86_64-apple-macosx/release/$name" \
         -output "$app/Contents/MacOS/$name"
 elif [ "$#" -eq 0 ]; then
-    swift build -c release
+    build_executable
     cp "$(swift build -c release --show-bin-path)/$name" "$app/Contents/MacOS/$name"
 else
-    echo "Usage: ./make-app.sh [--universal]" >&2
+    echo "Usage: ./make-app.sh [--universal | --distribution]" >&2
     exit 1
 fi
 
-swiftc Sources/Porti/ForwardIcon.swift packaging/Icon.swift -o .build/generate-icon
+# Preserve Sparkle's signed helpers, executable bits and versioned framework links.
+sparkle=.build/artifacts/sparkle/Sparkle
+framework="$app/Contents/Frameworks/Sparkle.framework"
+if [ -d "$framework" ]; then rm -r "$framework"; fi
+ditto "$sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$framework"
+cp "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE"
+
+swiftc Sources/SSHPortForwardingBar/ForwardIcon.swift packaging/Icon.swift -o .build/generate-icon
 .build/generate-icon .build/AppIcon.iconset
 iconutil -c icns .build/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 cp LICENSE "$app/Contents/Resources/"
@@ -42,7 +52,20 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-plutil -lint "$app/Contents/Info.plist"
+plist="$app/Contents/Info.plist"
+if [ "${1:-}" = "--distribution" ]; then
+    public_key=$(cat packaging/sparkle.pub)
+    test "$(printf '%s' "$public_key" | base64 -D | wc -c)" -eq 32
+    plutil -insert SUFeedURL -string 'https://github.com/schonert/ssh-port-forwarding-bar/releases/latest/download/appcast.xml' "$plist"
+    plutil -insert SUPublicEDKey -string "$public_key" "$plist"
+    plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$plist"
+    plutil -insert SURequireSignedFeed -bool YES "$plist"
+    plutil -insert SURequireFeedBundleIdentifier -bool YES "$plist"
+    plutil -insert SUAllowsPackageUpdates -bool NO "$plist"
+    plutil -insert SUPromptUserOnFirstLaunch -bool YES "$plist"
+    plutil -insert SUAutomaticallyUpdate -bool YES "$plist"
+fi
+plutil -lint "$plist"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 echo "Built $app"

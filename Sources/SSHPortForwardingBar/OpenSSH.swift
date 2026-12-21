@@ -15,8 +15,8 @@ final class OpenSSH {
         self.host = host
         self.executable = executable
         // ControlPath has a short length limit. A unique private directory also isolates stale sockets.
-        var template = Array("/tmp/porti.XXXXXXXX".utf8CString)
-        guard mkdtemp(&template) != nil else { throw PortiError("Cannot create a private SSH socket directory.") }
+        var template = Array("/tmp/ssh-forward.XXXXXXXX".utf8CString)
+        guard mkdtemp(&template) != nil else { throw ForwardingError("Cannot create a private SSH socket directory.") }
         directory = String(cString: template)
         process.executableURL = executable
         process.arguments = [
@@ -59,10 +59,10 @@ final class OpenSSH {
         }
     }
 
-    var failure: PortiError {
+    var failure: ForwardingError {
         let text = lock.withLock { String(decoding: tail, as: UTF8.self) }
         let line = text.split(whereSeparator: \.isNewline).last.map(String.init)
-        return PortiError(line ?? "SSH disconnected.")
+        return ForwardingError(line ?? "SSH disconnected.")
     }
 
     var isRunning: Bool { process.isRunning }
@@ -77,7 +77,7 @@ final class OpenSSH {
             }
             try await Task.sleep(for: .milliseconds(100))
         }
-        throw PortiError("SSH timed out. Check the host and your network.")
+        throw ForwardingError("SSH timed out. Check the host and your network.")
     }
 
     func control(_ operation: String, port: Forward? = nil) async throws {
@@ -104,7 +104,7 @@ final class OpenSSH {
                     guard command.terminationStatus == 0 else {
                         let description = String(decoding: data, as: UTF8.self)
                             .trimmingCharacters(in: .whitespacesAndNewlines)
-                        throw PortiError(description.isEmpty ? "SSH \(operation) failed." : description)
+                        throw ForwardingError(description.isEmpty ? "SSH \(operation) failed." : description)
                     }
                     result.resume()
                 } catch {

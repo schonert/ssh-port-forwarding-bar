@@ -9,7 +9,7 @@ if [ ! -x "$venv/bin/python" ]; then
 fi
 "$venv/bin/python" -m pip install --disable-pip-version-check -r packaging/macos-requirements.txt
 
-./make-app.sh --universal
+./make-app.sh --distribution
 app="SSH Port Forwarding Bar"
 xcrun lipo ".build/$app.app/Contents/MacOS/$app" -verify_arch arm64 x86_64
 mkdir -p .build/packages
