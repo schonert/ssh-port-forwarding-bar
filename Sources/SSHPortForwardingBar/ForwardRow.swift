@@ -30,13 +30,7 @@ struct ForwardRow: View {
             .onHover { hovering = $0 }
             .onDisappear { hovering = false }
 
-            if status == .connecting {
-                Text("Connecting…")
-                    .font(.callout)
-                    .foregroundStyle(.menuDetail)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 6)
-            } else if case .failed(let reason) = status {
+            if case .failed(let reason) = status {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(reason).foregroundStyle(.menuDetail).textSelection(.enabled)
                     Spacer(minLength: 0)
@@ -53,7 +47,8 @@ struct ForwardRow: View {
     }
 
     private var details: some View {
-        let reveal = Animation.easeOut(duration: hovering ? 0.15 : 0.12)
+        let showIcon = hovering || status == .connecting
+        let reveal = Animation.easeOut(duration: showIcon ? 0.15 : 0.12)
         return Button(action: edit) {
             HStack(spacing: 10) {
                 Text(verbatim: mapping)
@@ -71,22 +66,54 @@ struct ForwardRow: View {
         .accessibilityAction(named: "Delete port") { model.remove(port) }
         .onDeleteCommand { model.remove(port) }
         .help(reduceMotion ? port.label : "")
-        .padding(.leading, hovering ? 26 : 0)
-        .animation(reduceMotion ? nil : reveal, value: hovering)
+        .padding(.leading, showIcon ? 26 : 0)
         .overlay(alignment: .leading) {
+            if showIcon {
+                leadingIcon
+                    .offset(x: -4)
+                    .transition(.opacity.combined(with: .offset(x: -12)))
+            }
+        }
+        .animation(reduceMotion ? nil : reveal, value: showIcon)
+    }
+
+    @ViewBuilder
+    private var leadingIcon: some View {
+        if status == .connecting {
+            ProgressView()
+                .progressViewStyle(ConnectingSpinnerStyle())
+                .frame(width: 24, height: 24)
+                .accessibilityLabel("Connecting port \(String(port.local))")
+                .allowsHitTesting(false)
+        } else {
             Button(role: .destructive) { model.remove(port) } label: {
                 Image(systemName: "trash")
                     .modifier(MenuIconTarget(color: .secondary, hoverColor: .red))
             }
             .accessibilityLabel("Delete port \(String(port.local))")
             .help("Delete port \(String(port.local))")
-            .disabled(!hovering)
-            .allowsHitTesting(hovering)
-            .accessibilityHidden(!hovering)
-            .opacity(hovering ? 1 : 0)
-            .offset(x: hovering ? -4 : -16)
-            .animation(reduceMotion ? nil : reveal, value: hovering)
         }
+    }
+}
+
+private struct ConnectingSpinnerStyle: ProgressViewStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var spinning = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let blue = colorScheme == .dark ? Color.blue : Color(red: 0.18, green: 0.38, blue: 0.9)
+        let stroke = StrokeStyle(lineWidth: 2.5, lineCap: .round)
+        let diameter = 16 - stroke.lineWidth
+        ZStack {
+            Circle().stroke(.primary.opacity(0.12), style: stroke)
+            Circle().trim(from: 0.55, to: 0.77)
+                .stroke(blue, style: stroke)
+                .rotationEffect(.degrees(spinning ? 360 : 0))
+                .animation(reduceMotion ? nil : .linear(duration: 1).repeatForever(autoreverses: false), value: spinning)
+        }
+        .frame(width: diameter, height: diameter)
+        .onChange(of: reduceMotion, initial: true) { spinning = !reduceMotion }
     }
 }
 

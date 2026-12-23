@@ -59,6 +59,10 @@ final class MenuWindowTests: XCTestCase {
 
         port.enabled = true
         model.ports = [port]
+        model.states = [port.id: .connecting]
+        try await menu.waitForHeight(in: expandedHeight...expandedHeight)
+        XCTAssertEqual(menu.find(NSSwitch.self)?.state, .on)
+
         model.states = [port.id: .listening]
         try await menu.waitForHeight(in: expandedHeight...expandedHeight)
         XCTAssertEqual(menu.find(NSSwitch.self)?.state, .on)

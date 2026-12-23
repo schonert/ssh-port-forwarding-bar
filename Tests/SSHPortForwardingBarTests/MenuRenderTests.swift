@@ -55,7 +55,8 @@ final class MenuRenderTests: XCTestCase {
         model.ports = [disabled]
         try await render("inactive", dark: true, height: 210...250)
         model.ports = [web, app, disabled]
-        try await render("connecting", height: 310...360)
+        try await render("connecting", height: 270...320)
+        try await render("connecting-dark", dark: true, height: 270...320)
         model.states = [web.id: .listening, app.id: .listening]
         try await render("collapsed", expansion: ["devbox": false], height: 140...180)
         try await render("active-hosts", height: 270...320)
