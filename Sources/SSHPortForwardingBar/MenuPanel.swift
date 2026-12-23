@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MenuPanel: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var model: MenuModel
     var updates: AppUpdates?
     @State var showAll = false
@@ -43,9 +44,9 @@ struct MenuPanel: View {
                     }
                     .font(.body.weight(.medium))
                     .imageScale(.small)
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(.menuAction)
                     .menuRow()
-                    .background(Color.accentColor.opacity(!showAll && list.configured.isEmpty ? 0.1 : 0),
+                    .background(Color.menuAction.opacity(!showAll && list.configured.isEmpty ? 0.1 : 0),
                                 in: RoundedRectangle(cornerRadius: 8))
                 }
             }
@@ -57,6 +58,7 @@ struct MenuPanel: View {
         .padding(8)
         .frame(width: 350)
         .fixedSize(horizontal: false, vertical: true)
+        .background(Color(nsColor: .controlBackgroundColor))
         .background(MenuWindowFit(onHide: resetMenu))
         .onDisappear(perform: resetMenu)
     }
@@ -153,10 +155,15 @@ struct MenuPanel: View {
             Text("\(count)").monospacedDigit()
         }
         .font(.callout.weight(.semibold))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.menuDetail)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private var hostBackground: Color {
+        // A translucent primary fill nearly disappears in a vibrant menu bar window.
+        Color(white: colorScheme == .dark ? 0.20 : 0.93)
     }
 
     private func hostSection(_ host: Host) -> some View {
@@ -206,7 +213,7 @@ struct MenuPanel: View {
                     Button { model.toggle(host.ports) } label: {
                         Image(systemName: "power")
                             .fontWeight(.medium)
-                            .modifier(MenuIconTarget(color: allOn && active ? .accentColor : .menuDetail))
+                            .modifier(MenuIconTarget(color: allOn && active ? .menuAction : .menuDetail))
                     }
                     .help(allOn ? "Disable all ports" : "Enable all ports")
                     .accessibilityLabel(allOn ? "Disable all ports" : "Enable all ports")
@@ -234,14 +241,14 @@ struct MenuPanel: View {
                             Text("Add port")
                         }
                         .font(.body.weight(.medium))
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(.menuAction)
                         .menuRow()
                     }
                 }
             }
         }
         .padding(.vertical, open ? 4 : 0)
-        .background(.primary.opacity(open ? 0.045 : 0), in: RoundedRectangle(cornerRadius: 12))
+        .background(open ? hostBackground : .clear, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func editor(_ entry: Draft) -> some View {
@@ -260,7 +267,7 @@ private struct UpdateRow: View {
             Button(action: updates.check) {
                 if let version = updates.availableVersion {
                     Text("Update to \(version)…")
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(.menuAction)
                         .lineLimit(1)
                         .menuRow()
                 } else {
@@ -363,8 +370,13 @@ struct MenuIconTarget: ViewModifier {
 }
 
 extension ShapeStyle where Self == Color {
-    static var menuDetail: Color { .primary.opacity(0.74) }
-    static var menuInactive: Color { .primary.opacity(0.64) }
+    static var menuAction: Color {
+        let link = Color(nsColor: .linkColor)
+        if #available(macOS 15, *) { return link.mix(with: .primary, by: 0.25) }
+        return link
+    }
+    static var menuDetail: Color { .primary.opacity(0.83) }
+    static var menuInactive: Color { .primary.opacity(0.75) }
 }
 
 private extension View {
@@ -415,7 +427,7 @@ private struct PortEditor: View {
                             .frame(minHeight: 24).contentShape(Rectangle())
                     }
                     Button(action: save) {
-                        Text("Save").fontWeight(.medium).foregroundStyle(.tint)
+                        Text("Save").fontWeight(.medium).foregroundStyle(.menuAction)
                             .frame(minHeight: 24).contentShape(Rectangle())
                     }
                 }

@@ -4,6 +4,34 @@ import XCTest
 
 @MainActor
 final class MenuRenderTests: XCTestCase {
+    func testExpandedHostStandsOutOnLightAndDarkBackdrops() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let model = MenuModel(directory: folder)
+        model.aliases = ["devbox", "staging"]
+        model.ports = [try Forward.make(host: "devbox", local: "8080", remote: "", label: "Preview", enabled: false)]
+
+        func render(dark: Bool, over backdrop: Color, name: String) async throws -> Data {
+            let menu = MenuFixture(MenuPanel(model: model), dark: dark, backdrop: backdrop)
+            defer { menu.window.orderOut(nil) }
+            try await menu.waitForHeight(in: 210...250)
+            return try menu.capture(name)
+        }
+
+        for dark in [false, true] {
+            let appearance = dark ? "dark" : "light"
+            let overBlack = try await render(dark: dark, over: .black, name: "\(appearance)-over-black")
+            let overWhite = try await render(dark: dark, over: .white, name: "\(appearance)-over-white")
+            XCTAssertEqual(overBlack, overWhite, "Backdrop changed the \(appearance) menu")
+
+            // Compare the top inset with blank space to the right of the host name.
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: overBlack))
+            let x = bitmap.pixelsWide * 2 / 3
+            let panel = try XCTUnwrap(bitmap.colorAt(x: x, y: 2)).brightnessComponent
+            let host = try XCTUnwrap(bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 8)).brightnessComponent
+            XCTAssertGreaterThan(dark ? host - panel : panel - host, 0.05, "Host blends into the \(appearance) menu")
+        }
+    }
+
     func testMenuLayouts() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let model = MenuModel(directory: folder)

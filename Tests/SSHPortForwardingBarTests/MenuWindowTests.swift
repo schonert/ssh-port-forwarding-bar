@@ -126,10 +126,10 @@ final class MenuFixture {
     let window: NSWindow
     let view: NSView
 
-    init(_ panel: MenuPanel, dark: Bool = false) {
+    init(_ panel: MenuPanel, dark: Bool = false, backdrop: Color = .clear) {
         _ = NSApplication.shared
         let host = NSHostingView(rootView: panel
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(backdrop)
             .environment(\.colorScheme, dark ? .dark : .light))
         host.sizingOptions = [.intrinsicContentSize]
         view = host
