@@ -3,7 +3,6 @@ import SwiftUI
 struct ForwardRow: View {
     let port: Forward
     let status: PortStatus
-    let hasMappings: Bool
     let model: MenuModel
     let edit: () -> Void
 
@@ -17,12 +16,20 @@ struct ForwardRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // End the label's fade just before the stationary switch.
             HStack(spacing: 5 * pixelLength) {
                 details
                 Toggle("Enable port \(String(port.local))", isOn: Binding(
                     get: { port.enabled }, set: { _ in model.toggle([port]) }
                 ))
-                .toggleStyle(MenuSwitchStyle(showsLabel: false))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .fixedSize()
+                .tint(.blue)
+                // Preserve the on state when the menu isn't the key window.
+                .background(port.enabled ? Color.blue : .clear, in: Capsule())
+                .frame(width: 44)
             }
             .padding(.horizontal, 10)
             .contentShape(Rectangle())
@@ -50,23 +57,30 @@ struct ForwardRow: View {
         let showIcon = hovering || status == .connecting
         let reveal = Animation.easeOut(duration: showIcon ? 0.15 : 0.12)
         return Button(action: edit) {
-            HStack(spacing: 10) {
-                Text(verbatim: mapping)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(status == .listening ? Color.primary : .menuInactive)
-                    .fixedSize()
-                    .frame(minWidth: hasMappings ? 104 : 44, alignment: .leading)
+            HStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    Text(verbatim: String(port.local))
+                        .fontWeight(.medium)
+                        .foregroundStyle(status == .listening ? Color.primary : .menuInactive)
+                    if port.local != port.remote {
+                        Image(systemName: "arrow.right").font(.system(size: 11))
+                        Text(verbatim: String(port.remote))
+                    }
+                }
+                .monospacedDigit()
+                .fixedSize()
+                .frame(minWidth: 104, alignment: .leading)
                 ForwardLabel(text: port.label, hovering: hovering)
-                    .foregroundStyle(status == .listening ? Color.menuDetail : .menuInactive)
             }
+            .foregroundStyle(status == .listening ? Color.menuDetail : .menuInactive)
             .frame(height: 32)
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Edit port \(mapping) \(port.label)")
         .accessibilityAction(named: "Delete port") { model.remove(port) }
         .onDeleteCommand { model.remove(port) }
-        .help(reduceMotion ? port.label : "")
-        .padding(.leading, showIcon ? 26 : 0)
+        .help(reduceMotion && !port.label.isEmpty ? port.label : "Edit port \(mapping)")
+        .padding(.leading, showIcon ? 24 : 0)
         .overlay(alignment: .leading) {
             if showIcon {
                 leadingIcon

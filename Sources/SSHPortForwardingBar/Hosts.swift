@@ -61,8 +61,19 @@ struct HostList {
         other = hosts.filter { !$0.isConfigured }
     }
 
-    func visible(showAll: Bool) -> [Host] {
-        showAll ? configured + other : configured
+    func visible(showAll: Bool, query: String = "", keeping: Set<String> = []) -> [Host] {
+        guard showAll else {
+            return configured.filter { $0.isActive || keeping.contains($0.id) }
+        }
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let all = configured + other
+        guard !search.isEmpty else { return all }
+        return all.filter { host in
+            host.id.localizedCaseInsensitiveContains(search) || host.ports.contains { port in
+                port.label.localizedCaseInsensitiveContains(search)
+                    || String(port.local).contains(search) || String(port.remote).contains(search)
+            }
+        }
     }
 }
 

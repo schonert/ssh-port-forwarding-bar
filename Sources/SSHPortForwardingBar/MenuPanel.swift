@@ -1,177 +1,248 @@
 import SwiftUI
 
 struct MenuPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var model: MenuModel
     var updates: AppUpdates?
     @State var showAll = false
     @State var expansionOverrides: [String: Bool] = [:]
     @State var draft: Draft?
+    @State var query = ""
+    @State private var menuVisible = false
+    @State private var retainedHosts: Set<String> = []
+    @FocusState private var searching: Bool
 
     var body: some View {
         let list = model.list
-        VStack(spacing: 4) {
+        let filtering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let primary = list.visible(showAll: filtering, query: query, keeping: retainedHosts)
+        let primaryIDs = Set(primary.map(\.id))
+        let additional = filtering ? [] : list.configured.filter { !primaryIDs.contains($0.id) } + list.other
+        VStack(spacing: 6) {
+            header
             if let error = model.error {
                 MenuWarning(message: error)
                     .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
+                    .padding(.horizontal, 10)
             }
-            if list.configured.isEmpty && list.other.isEmpty {
-                introduction("No SSH hosts", detail: "Add a Host entry to ~/.ssh/config.")
-            } else if showAll || !list.configured.isEmpty {
-                hostList(list)
-            } else {
-                introduction("Forward your first port", detail: "Choose an SSH host, then click Add port.")
-            }
-
-            if showAll || !list.other.isEmpty {
-                Button {
-                    showAll.toggle()
-                    if !showAll { draft = nil }
-                } label: {
-                    HStack(spacing: 8) {
-                        if showAll {
-                            Image(systemName: "chevron.backward")
-                            Text(list.configured.isEmpty ? "Back" : "Configured only")
-                        } else {
-                            Text("See all hosts")
-                            Spacer()
-                            Text("\(list.configured.count + list.other.count)")
-                                .font(.callout.monospacedDigit())
-                            Image(systemName: "chevron.forward")
-                        }
-                    }
-                    .font(.body.weight(.medium))
-                    .imageScale(.small)
-                    .foregroundStyle(.menuAction)
-                    .menuRow()
-                    .background(Color.menuAction.opacity(!showAll && list.configured.isEmpty ? 0.1 : 0),
-                                in: RoundedRectangle(cornerRadius: 8))
-                }
-            }
-            Divider().padding(.horizontal, 10)
-            footer
+            hostList(primary, additional: additional, filtering: filtering)
         }
         .font(.body)
         .buttonStyle(.plain)
         .padding(8)
         .frame(width: 350)
         .fixedSize(horizontal: false, vertical: true)
+        .background(MenuWindowFit { isOpen in
+            menuVisible = isOpen
+            if isOpen { searching = draft == nil } else { resetMenu() }
+        })
+        // AppKit follows the content size one layout pass later. Pin both
+        // growing and shrinking content to the menu bar between passes.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .controlBackgroundColor))
-        .background(MenuWindowFit(onHide: resetMenu))
         .onDisappear(perform: resetMenu)
+        .onChange(of: menuVisible && !filtering ? primaryIDs : []) { _, hosts in
+            // Keep the switches and inline editor in place if the last listener stops.
+            retainedHosts.formUnion(hosts)
+        }
     }
 
-    private func resetMenu() {
-        showAll = false
-        draft = nil
-        expansionOverrides.removeAll()
+    private var header: some View {
+        HStack(spacing: 8) {
+            searchField
+            if let updates { UpdateReminder(updates: updates) }
+            settings
+        }
+        .padding(.trailing, 8)
+        .frame(height: 34)
     }
 
-    private func introduction(_ title: String, detail: String) -> some View {
-        HStack(spacing: 12) {
-            Image(nsImage: ForwardIcon.menuBar)
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(Color(white: 0.1), in: RoundedRectangle(cornerRadius: 9))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline)
-                Text(detail).font(.callout).foregroundStyle(.menuDetail)
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Button { searching = true } label: {
+                Image(systemName: "magnifyingglass")
+                    .modifier(MenuIconTarget(color: .menuDetail))
+            }
+            .keyboardShortcut("f")
+            .accessibilityLabel("Focus search")
+            TextField("Search hosts, ports or labels", text: $query)
+                .textFieldStyle(.plain)
+                .focused($searching)
+                .onExitCommand {
+                    if !query.isEmpty {
+                        query = ""
+                    } else if showAll {
+                        toggleHosts()
+                    } else {
+                        searching = false
+                    }
+                }
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    searching = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .modifier(MenuIconTarget(color: .menuDetail))
+                }
+                .accessibilityLabel("Clear search")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
+        .padding(.horizontal, 4)
+        .frame(height: 30)
+        .background(hostBackground, in: RoundedRectangle(cornerRadius: 8))
+        .disabled(draft != nil)
     }
 
-    private var footer: some View {
-        VStack(spacing: 0) {
+    private var settings: some View {
+        Menu {
             Toggle("Launch at login", isOn: Binding(
                 get: { model.loginEnabled }, set: { _ in model.toggleLogin() }
             ))
-            .toggleStyle(MenuSwitchStyle(showsLabel: true))
-            .menuRow()
-
-            if let updates { UpdateRow(updates: updates) }
-
-            Button { NSApplication.shared.terminate(nil) } label: {
-                HStack(spacing: 10) {
-                    Text("Quit")
-                    Spacer()
-                    Text("⌘Q").foregroundStyle(.menuDetail).accessibilityHidden(true)
-                }
-                .menuRow()
+            if let updates {
+                Divider()
+                UpdateCommands(updates: updates)
             }
-            .keyboardShortcut("q")
+            Divider()
+            Button("Quit") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 15))
+                .modifier(MenuIconTarget(color: .menuDetail))
+        }
+        .menuStyle(.borderlessButton)
+        .controlSize(.large)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Settings and Quit")
+        .accessibilityLabel("Settings and Quit")
+    }
+
+    private func resetMenu() {
+        searching = false
+        query = ""
+        showAll = false
+        draft = nil
+        expansionOverrides.removeAll()
+        retainedHosts.removeAll()
+    }
+
+    private func introduction(_ title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline)
+            Text(detail).font(.callout).foregroundStyle(.menuDetail)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(hostBackground, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func toggleHosts() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            showAll.toggle()
         }
     }
 
-    private func hostList(_ list: HostList) -> some View {
-        let visible = list.visible(showAll: showAll)
-        let rows = VStack(spacing: 2) {
-            ForEach(visible) { host in
-                VStack(spacing: 2) {
-                    if showAll && host.id == list.configured.first?.id {
-                        heading("Configured", count: list.configured.count)
-                    } else if showAll && host.id == list.other.first?.id {
-                        heading(list.configured.isEmpty ? "SSH hosts" : "Other SSH hosts", count: list.other.count)
-                            .padding(.top, list.configured.isEmpty ? 0 : 6)
-                    }
-                    hostSection(host)
-                }
-                .id(host.id)
-            }
-        }
-        return ViewThatFits(in: .vertical) {
-            rows.fixedSize(horizontal: false, vertical: true)
-            ScrollViewReader { reader in
-                ScrollView { rows }
-                    .scrollIndicatorsFlash(onAppear: true)
-                    .frame(height: 420)
-                    .onChange(of: visible.map(\.id)) { old, new in
-                        guard draft == nil, let host = model.preferredHost,
-                              let index = new.firstIndex(of: host),
-                              index < (old.firstIndex(of: host) ?? old.count) else { return }
-                        reader.scrollTo(host, anchor: .top)
-                    }
-                    .onChange(of: expansionOverrides) { old, new in
-                        if let host = new.first(where: { $0.value && old[$0.key] != true }) {
-                            reader.scrollTo(host.key)
+    private func allHostsButton(_ additional: [Host], total: Int) -> some View {
+        let hide = additional.count == total ? "Hide all hosts" : "Hide other hosts"
+        return Button(action: toggleHosts) {
+            HStack(spacing: 8) {
+                Image(systemName: "server.rack").frame(width: 16)
+                Text(showAll ? hide : "See all hosts")
+                    .fontWeight(.medium)
+                    .fixedSize()
+                    .contentTransition(.identity)
+                Spacer()
+                if !showAll {
+                    Group {
+                        if additional.contains(where: \.hasError) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            Text("Connection issue")
+                        } else if additional.contains(where: \.connecting) {
+                            Text("Connecting…")
+                        } else {
+                            Text("\(total)").monospacedDigit()
                         }
                     }
-                    .onChange(of: draft?.host, initial: true) { _, host in
-                        if let host { reader.scrollTo(host) }
-                    }
+                    .font(.callout)
+                    .foregroundStyle(.menuDetail)
+                    .transition(.identity)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.menuDetail)
+                    .rotationEffect(.degrees(showAll ? 180 : 0))
             }
+            .menuRow()
         }
-        .frame(maxHeight: 420)
+        .accessibilityValue(showAll ? "Expanded" : "Collapsed")
+        .disabled(draft != nil)
     }
 
-    private func heading(_ title: String, count: Int) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text("\(count)").monospacedDigit()
+    private func hostList(_ primary: [Host], additional: [Host], filtering: Bool) -> some View {
+        let expanded = showAll && !additional.isEmpty
+        let visible = expanded ? primary + additional : primary
+        return ScrollViewReader { reader in
+            HostScroll(progress: expanded ? 1 : 0) {
+                VStack(spacing: 6) {
+                    if !primary.isEmpty {
+                        hostRows(primary)
+                    } else if filtering {
+                        introduction("No matching hosts", detail: "Try a different host, port or label.")
+                    } else if additional.isEmpty {
+                        introduction("No SSH hosts", detail: "Add a Host entry to ~/.ssh/config.")
+                    } else if additional.contains(where: \.isConfigured) {
+                        introduction("No active ports", detail: "Choose a host to manage its saved ports.")
+                    } else {
+                        introduction("Forward your first port", detail: "Choose an SSH host, then click Add port.")
+                    }
+                    if !additional.isEmpty {
+                        allHostsButton(additional, total: primary.count + additional.count)
+                    }
+                }
+            } additional: {
+                hostRows(additional).padding(.top, 6)
+            }
+            .onChange(of: visible.map(\.id)) { old, new in
+                guard draft == nil, let host = model.preferredHost,
+                      let index = new.firstIndex(of: host),
+                      index < (old.firstIndex(of: host) ?? old.count) else { return }
+                reader.scrollTo(host, anchor: .top)
+            }
+            .onChange(of: query) {
+                if let first = visible.first { reader.scrollTo(first.id, anchor: .top) }
+            }
+            .onChange(of: expansionOverrides) { old, new in
+                if let host = new.first(where: { $0.value && old[$0.key] != true }) {
+                    reader.scrollTo(host.key)
+                }
+            }
+            .onChange(of: draft?.id, initial: true) { _, id in
+                if let id { reader.scrollTo(id) }
+            }
         }
-        .font(.callout.weight(.semibold))
-        .foregroundStyle(.menuDetail)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func hostRows(_ hosts: [Host]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(hosts) { host in
+                hostSection(host)
+                    .padding(.bottom, host.isConfigured && host.id != hosts.last?.id ? 6 : 0)
+                    .id(host.id)
+            }
+        }
     }
 
     private var hostBackground: Color {
-        // A translucent primary fill nearly disappears in a vibrant menu bar window.
-        Color(white: colorScheme == .dark ? 0.20 : 0.93)
+        // Keep host surfaces distinct on both light and dark desktops.
+        Color(white: colorScheme == .dark ? 0.19 : 0.94)
     }
 
     private func hostSection(_ host: Host) -> some View {
         let open = expansionOverrides[host.id] ?? host.isConfigured
-        let showPower = open && host.isConfigured
-        let active = host.isActive
         return VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 4) {
                 Button {
                     expansionOverrides[host.id] = !open
                     if open && draft?.host == host.id { draft = nil }
@@ -179,146 +250,172 @@ struct MenuPanel: View {
                     HStack(spacing: 8) {
                         Image(systemName: open ? "chevron.down" : "chevron.forward")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 10)
+                            .foregroundStyle(.menuDetail)
+                            .frame(width: 16)
                         Text(host.id)
-                            .fontWeight(active || open ? .semibold : .regular)
-                            .foregroundStyle(host.isConfigured && !active ? Color.menuInactive : .primary)
+                            .font(open ? .system(size: 14, weight: .semibold) : .body.weight(.medium))
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        if active {
-                            HStack(spacing: 5) {
-                                Circle().fill(.green).frame(width: 7, height: 7)
-                                Text("\(host.activeCount) active")
-                            }
-                            .font(.callout).foregroundStyle(.menuDetail).fixedSize()
-                        }
+                        if host.isConfigured { hostStatus(host) }
                         Spacer(minLength: 0)
-                        if !open && host.hasError {
-                            Text("Connection issue").font(.callout).foregroundStyle(.menuDetail).fixedSize()
-                        } else if !open && host.connecting && !active {
-                            Text("Connecting…").font(.callout).foregroundStyle(.menuDetail).fixedSize()
-                        } else if !open && !active && host.isConfigured {
-                            Text("\(host.ports.count) saved").font(.callout).foregroundStyle(.menuDetail).fixedSize()
-                        }
                     }
-                    .frame(minHeight: 30)
-                    .contentShape(Rectangle())
+                    .menuRow(height: open ? 34 : 32)
                 }
                 .help(open ? "Collapse \(host.id)" : "Expand \(host.id)")
                 .accessibilityLabel("\(open ? "Collapse" : "Expand") \(host.id)")
                 .accessibilityValue(host.statusDescription)
-                if showPower {
+                if host.isConfigured {
                     let allOn = host.ports.allSatisfy(\.enabled)
                     Button { model.toggle(host.ports) } label: {
                         Image(systemName: "power")
-                            .fontWeight(.medium)
-                            .modifier(MenuIconTarget(color: allOn && active ? .menuAction : .menuDetail))
+                            .font(.system(size: 14, weight: .medium))
+                            .modifier(MenuIconTarget(color: allOn && host.isActive ? .menuAction : .menuDetail))
                     }
                     .help(allOn ? "Disable all ports" : "Enable all ports")
-                    .accessibilityLabel(allOn ? "Disable all ports" : "Enable all ports")
+                    .accessibilityLabel(allOn ? "Disable all ports on \(host.id)" : "Enable all ports on \(host.id)")
+                    .frame(width: 44)
+                    .padding(.trailing, 10)
                 }
             }
-            .menuRow(height: 30, trailing: showPower ? 6 : 10)
 
             if open {
-                let hasMappings = host.ports.contains { $0.local != $0.remote }
                 ForEach(host.ports) { port in
                     if let draft, draft.original?.id == port.id {
-                        editor(draft)
+                        editor(draft, last: port.id == host.ports.last?.id)
                     } else {
-                        ForwardRow(port: port, status: host.status(port), hasMappings: hasMappings, model: model) {
+                        ForwardRow(port: port, status: host.status(port), model: model) {
                             draft = Draft(host: host.id, original: port)
                         }
                     }
                 }
-                if let draft, draft.host == host.id, draft.original == nil {
-                    editor(draft)
+                if let draft, draft.host == host.id {
+                    if draft.original == nil { editor(draft, last: true) }
                 } else {
                     Button { draft = Draft(host: host.id) } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "plus").imageScale(.small).frame(width: 10)
+                            Image(systemName: "plus").imageScale(.small).frame(width: 16)
                             Text("Add port")
                         }
                         .font(.body.weight(.medium))
                         .foregroundStyle(.menuAction)
-                        .menuRow()
+                        .menuRow(height: 30)
                     }
+                    .padding(.bottom, 4)
                 }
             }
         }
-        .padding(.vertical, open ? 4 : 0)
+        .padding(.top, open ? 4 : 0)
         .background(open ? hostBackground : .clear, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func editor(_ entry: Draft) -> some View {
+    private func hostStatus(_ host: Host) -> some View {
+        HStack(spacing: 5) {
+            if host.isActive {
+                Circle().fill(.green).frame(width: 7, height: 7)
+                Text("\(host.activeCount) active")
+            }
+            if host.hasError {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                if !host.isActive { Text("Connection issue") }
+            } else if !host.isActive {
+                Text(host.connecting ? "Connecting…" : "\(host.ports.count) saved")
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.menuDetail)
+        .fixedSize()
+    }
+
+    private func editor(_ entry: Draft, last: Bool) -> some View {
         PortEditor(entry: entry, model: model) { draft = nil }
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+            .padding(.bottom, last ? 10 : 6)
             .id(entry.id)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
     }
 }
 
-private struct UpdateRow: View {
+// Animate the measured viewport so the menu window grows down from the same
+// disclosure row. Keep the extra rows mounted until the last frame of closing.
+private struct HostScroll<Primary: View, Additional: View>: View, Animatable {
+    var progress: CGFloat
+    @ViewBuilder var primary: Primary
+    @ViewBuilder var additional: Additional
+    @State private var primaryHeight: CGFloat = 0
+    @State private var additionalHeight: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let compact = min(primaryHeight, 420)
+        // Leave room to reveal at least one saved host even when the main list scrolls.
+        let reveal = min(additionalHeight, max(420 - compact, 112))
+        ScrollView {
+            VStack(spacing: 0) {
+                primary
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { primaryHeight = $0 }
+                if progress > 0 {
+                    additional
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { additionalHeight = $0 }
+                }
+            }
+            .background(OverlayScroller())
+        }
+        .scrollIndicatorsFlash(trigger: progress == 1)
+        .frame(height: (compact + reveal * progress).rounded())
+    }
+}
+
+// Keep the chevron and switches under the pointer when the list starts scrolling.
+private struct OverlayScroller: NSViewRepresentable {
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ view: Marker, context: Context) {}
+
+    final class Marker: NSView {
+        override func layout() {
+            super.layout()
+            if let scroll = enclosingScrollView, scroll.scrollerStyle != .overlay {
+                scroll.scrollerStyle = .overlay
+            }
+        }
+    }
+}
+
+private struct UpdateReminder: View {
     @ObservedObject var updates: AppUpdates
 
     var body: some View {
-        HStack(spacing: 0) {
+        if let version = updates.availableVersion {
             Button(action: updates.check) {
-                if let version = updates.availableVersion {
-                    Text("Update to \(version)…")
-                        .foregroundStyle(.menuAction)
-                        .lineLimit(1)
-                        .menuRow()
-                } else {
-                    Text("Check for Updates…").menuRow()
-                }
+                Label(version, systemImage: "arrow.down.circle")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.menuAction)
+                    .lineLimit(1)
+                    .frame(minHeight: 24)
+                    .contentShape(Rectangle())
             }
+            .help("Update to \(version)…")
+            .accessibilityLabel("Update to \(version)…")
             .disabled(!updates.canCheck)
-
-            Menu {
-                Toggle("Check automatically", isOn: Binding(
-                    get: { updates.checksAutomatically }, set: updates.setAutomaticChecks
-                ))
-                Toggle("Download and install on quit", isOn: Binding(
-                    get: { updates.installsOnQuit }, set: updates.setInstallOnQuit
-                ))
-                .disabled(!updates.checksAutomatically)
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .modifier(MenuIconTarget(color: .menuDetail))
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .padding(.trailing, 6)
-            .accessibilityLabel("Update settings")
-            .help("Update settings")
         }
     }
 }
 
-struct MenuSwitchStyle: ToggleStyle {
-    let showsLabel: Bool
+private struct UpdateCommands: View {
+    @ObservedObject var updates: AppUpdates
 
-    func makeBody(configuration: Configuration) -> some View {
-        HStack {
-            if showsLabel {
-                configuration.label
-                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { configuration.isOn.toggle() }
-                    .accessibilityHidden(true)
-            }
-            Toggle(configuration)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .fixedSize()
-                .tint(.blue)
-                // macOS desaturates the native track when the menu isn't the key window.
-                .background(configuration.isOn ? Color.blue : .clear, in: Capsule())
-        }
+    var body: some View {
+        Button("Check for Updates…", action: updates.check).disabled(!updates.canCheck)
+        Toggle("Check automatically", isOn: Binding(
+            get: { updates.checksAutomatically }, set: updates.setAutomaticChecks
+        ))
+        Toggle("Download and install on quit", isOn: Binding(
+            get: { updates.installsOnQuit }, set: updates.setInstallOnQuit
+        ))
+        .disabled(!updates.checksAutomatically)
     }
 }
 
@@ -334,19 +431,19 @@ private struct MenuWarning: View {
     let message: String
 
     var body: some View {
-        Text(message).font(.callout.weight(.medium))
+        Label(message, systemImage: "exclamationmark.triangle")
+            .font(.callout.weight(.medium))
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 private struct RowStyle: ViewModifier {
     let height: CGFloat
-    let trailing: CGFloat
     @State private var hovering = false
 
     func body(content: Content) -> some View {
         content
-            .padding(.leading, 10)
-            .padding(.trailing, trailing)
+            .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
             .contentShape(Rectangle())
             .background(.primary.opacity(hovering ? 0.065 : 0), in: RoundedRectangle(cornerRadius: 8))
@@ -375,13 +472,13 @@ extension ShapeStyle where Self == Color {
         if #available(macOS 15, *) { return link.mix(with: .primary, by: 0.25) }
         return link
     }
-    static var menuDetail: Color { .primary.opacity(0.83) }
-    static var menuInactive: Color { .primary.opacity(0.75) }
+    static var menuDetail: Color { .primary.opacity(0.72) }
+    static var menuInactive: Color { .primary.opacity(0.68) }
 }
 
 private extension View {
-    func menuRow(height: CGFloat = 32, trailing: CGFloat = 10) -> some View {
-        modifier(RowStyle(height: height, trailing: trailing))
+    func menuRow(height: CGFloat = 32) -> some View {
+        modifier(RowStyle(height: height))
     }
 }
 
@@ -412,36 +509,53 @@ private struct PortEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                TextField("Local", text: $local)
-                    .frame(width: 62).focused($focused)
-                    .accessibilityLabel("Local port")
-                TextField("Remote", text: $remote, prompt: Text(local.isEmpty ? "Remote" : local))
-                    .frame(width: 66)
-                    .accessibilityLabel("Remote port").help("Defaults to the local port")
-                TextField("Label", text: $label).accessibilityLabel("Port label")
-                HStack(spacing: 12) {
-                    Button(action: finish) {
-                        Text("Cancel").foregroundStyle(.menuDetail)
-                            .frame(minHeight: 24).contentShape(Rectangle())
-                    }
-                    Button(action: save) {
-                        Text("Save").fontWeight(.medium).foregroundStyle(.menuAction)
-                            .frame(minHeight: 24).contentShape(Rectangle())
-                    }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 6) {
+                field("Local") {
+                    TextField("Local", text: $local, prompt: Text("Port"))
+                        .focused($focused)
+                        .accessibilityLabel("Local port")
                 }
-                .font(.callout)
-                .fixedSize()
-                .padding(.leading, 4)
+                .frame(width: 68)
+                Image(systemName: "arrow.right")
+                    .foregroundStyle(.menuDetail)
+                    .frame(height: 26)
+                field("Remote") {
+                    TextField("Remote", text: $remote, prompt: Text(local.isEmpty ? "Same" : local))
+                        .accessibilityLabel("Remote port")
+                        .help("Defaults to the local port")
+                }
+                .frame(width: 68)
+                field("Label") {
+                    TextField("Label", text: $label, prompt: Text("Optional"))
+                        .accessibilityLabel("Port label")
+                }
             }
-            .font(.body)
-            .textFieldStyle(.roundedBorder)
             .onSubmit(save)
             .onExitCommand(perform: finish)
             if let error { MenuWarning(message: error) }
+            HStack(spacing: 10) {
+                Spacer()
+                Button(action: finish) {
+                    Text("Cancel")
+                        .frame(minHeight: 24)
+                        .contentShape(Rectangle())
+                }
+                Button("Save", action: save)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.blue)
+                    .disabled(local.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .controlSize(.regular)
         }
         .onAppear { focused = true }
+    }
+
+    private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout.weight(.medium)).foregroundStyle(.menuDetail)
+            content().textFieldStyle(.roundedBorder).frame(height: 26)
+        }
     }
 
     private func save() {

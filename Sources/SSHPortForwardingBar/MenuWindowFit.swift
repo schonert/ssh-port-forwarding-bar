@@ -3,13 +3,13 @@ import SwiftUI
 // MenuBarExtra can keep the view attached while hidden and restore an old frame.
 // Track the window separately from SwiftUI's appearance callbacks.
 struct MenuWindowFit: NSViewRepresentable {
-    let onHide: () -> Void
+    let onVisibilityChange: (Bool) -> Void
 
     func makeNSView(context: Context) -> SizingView { SizingView() }
-    func updateNSView(_ view: SizingView, context: Context) { view.onHide = onHide }
+    func updateNSView(_ view: SizingView, context: Context) { view.onVisibilityChange = onVisibilityChange }
 
     final class SizingView: NSView {
-        var onHide: (() -> Void)?
+        var onVisibilityChange: ((Bool) -> Void)?
         private var visibility: NSKeyValueObservation?
 
         override func viewDidMoveToWindow() {
@@ -19,11 +19,12 @@ struct MenuWindowFit: NSViewRepresentable {
                 let wasVisible = change.oldValue == true
                 DispatchQueue.main.async {
                     if visible {
+                        self?.onVisibilityChange?(true)
                         self?.fit()
                     } else if wasVisible {
                         // Don't restore a previous control's focus ring on the next click.
                         self?.window?.makeFirstResponder(nil)
-                        self?.onHide?()
+                        self?.onVisibilityChange?(false)
                     }
                 }
             }

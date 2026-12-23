@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/cover-night.jpg">
-  <img src="assets/cover.jpg" alt="SSH Port Forwarding Bar with a green dot and “2 active” beside devbox and the host power button on the right" width="100%">
+  <img src="assets/cover.jpg" alt="SSH Port Forwarding Bar with search, two active ports on devbox, and See all hosts below the port list" width="100%">
 </picture>
 
 # SSH Port Forwarding Bar
@@ -30,7 +30,7 @@ SSH Port Forwarding Bar is in early development and requires **macOS 14 or later
 
 If you’re running 0.1.14 or earlier, install the latest DMG once to get the updater. Starting with 0.1.15, the app asks on first launch whether it can check for updates daily and download them automatically.
 
-Choose **Check for Updates…** in the menu bar to check now. When an update is available, the button shows the new version. Use the **…** button beside it to change automatic checks and **Download and install on quit**.
+Click the gear and choose **Check for Updates…** to check now. When an update is available, its version appears beside the search field. The gear menu also contains **Check automatically** and **Download and install on quit**.
 
 Installing immediately restarts the app and interrupts active tunnels. If you enable automatic downloads, the app can install a verified update when you quit. Enabled ports reconnect the next time you open the app.
 
@@ -66,30 +66,42 @@ Suppose a website is running on port `3000` on `homelab`. Port forwarding lets y
 
 1. Click **»** in the menu bar and choose **See all hosts**.
 2. Expand **homelab** and click **Add port**.
-3. Enter `3000` in **Local**. Leave **Remote** blank to use the same port on both computers. Add an optional label and press Return.
+3. Enter `3000` in **Local**. Leave **Remote** blank to use the same port on both computers. Add an optional label such as `Website` and press Return.
 4. Once the port is active, open `http://127.0.0.1:3000` in your Mac’s browser.
 
 <p align="center">
-  <img src="assets/all-hosts.png" alt="Configured and other SSH hosts in dark mode with Add port available under homelab" width="350" valign="top">
-  <img src="assets/add-port.png" alt="Adding a port to homelab in light mode with Local, Remote, and Label fields" width="350" valign="top">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/all-hosts-dark.png">
+    <img src="assets/all-hosts.png" alt="The host list expanded below Hide other hosts, with Add port under homelab" width="382" valign="top">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/add-port-dark.png">
+    <img src="assets/add-port.png" alt="The homelab editor with local port 3000, remote port defaulting to 3000, and the label Website" width="382" valign="top">
+  </picture>
 </p>
 
 **Already using port 3000 on your Mac?** Enter a free port in **Local** and type `3000` in **Remote**. The `3010 → 3000` example on `devbox` lets you open the site at `http://127.0.0.1:3010` on your Mac.
 
 ## Manage ports
 
-Every host with a saved forward appears in the [main menu](assets/active-hosts.png) and expands by default. Switching off the last port keeps the host in place. Click a host name to collapse or expand it.
+The [main menu](assets/active-hosts.png) opens with hosts where SSH has confirmed at least one listening port. The green dot and count show how many ports are active on each host. Click a host name to collapse or expand it.
 
-A forward appears gray until SSH confirms it’s listening on your Mac. A host appears gray when none of its forwards are listening. You can still edit or switch on gray ports.
+Switching off a host’s last port keeps its controls in place until you close the menu. While SSH connects, a spinner takes the place of the trash icon. If a hidden host fails to connect, **Connection issue** appears beside **See all hosts**.
 
-Choose **See all hosts** to find SSH aliases without saved forwards. Starting a forward moves its host to the top of **Configured**. Choose **Configured only** or reopen the menu to return to your saved forwards.
+Type in the search field to find any host by name, local or remote port, or label. **⌘F** focuses the field. Clearing your search returns you to the list you started from.
+
+Click **See all hosts** to expand the list. Inactive hosts have the same controls as active hosts. Click **Hide other hosts** in the same spot to collapse the list. If no hosts are active, the button reads **Hide all hosts**.
+
+[Watch the list open and close](assets/host-disclosure.gif). With Reduce Motion on, the change is instant.
+
+Starting a forward moves its host to the top once SSH confirms the listener.
 
 | Task | Menu control |
 | --- | --- |
 | Start or stop a tunnel | Use the switch beside the port. The power button controls all ports on that host. |
-| Edit or remove a port | Click the port to edit it. Hover over the row to read a long label or reveal the trash icon. |
-| Restore enabled ports at sign-in | Turn on **Launch at login**. |
-| Close all the app’s tunnels | Choose **Quit** or press **⌘Q**. Your other SSH sessions stay open. |
+| Edit or remove a port | Click the port to edit it. [Hover over the row](assets/port-row.gif) to reveal the trash icon and read long labels. |
+| Restore enabled ports at sign-in | Click the gear and turn on **Launch at login**. |
+| Close all the app’s tunnels | Choose **Quit** from the gear menu or press **⌘Q**. Your other SSH sessions stay open. |
 
 ## Settings and privacy
 
@@ -143,9 +155,9 @@ Run `swift test` before pushing. Bump [VERSION](VERSION) for app or packaging ch
 
 ### Menu QA
 
-`swift test` checks the menu in a reused macOS window with synthetic hosts. It opens the host list, hides and reopens the window, then compares the window position, size and rendered image with the first open. It also checks that keyboard focus clears on close. A separate test starts a forward at the bottom of a long list using a fake SSH executable and checks the order and scroll position.
+`swift test` checks the menu in a reused macOS window with synthetic hosts. It clicks the same screen position to show and hide hosts, including when the active list already scrolls. It also checks that reopening the menu restores its position, size and appearance and that keyboard focus clears on close. A separate test starts a forward at the bottom of a long list using a fake SSH executable and checks the order and scroll position.
 
-For visual review, download the **menu-screenshots** artifact from the build or run `SSH_PORT_FORWARDING_BAR_SCREENSHOTS=.build/menu-screenshots swift test`. Compare **first-open-9** with **reopened-9**, check the disclosure arrows and footer in **hosts-9** and **hosts-30**, and verify that **promoted** shows the new listener above the other hosts.
+For visual review, download the **menu-screenshots** artifact from the build or run `SSH_PORT_FORWARDING_BAR_SCREENSHOTS=.build/menu-screenshots swift test`. Compare **first-open-9** with **reopened-9**. Check the search field and disclosure arrows in **hosts-9** and **hosts-30**, the complete editor in **editing-bottom**, and the new listener at the top of **promoted**.
 
 ### Releases
 

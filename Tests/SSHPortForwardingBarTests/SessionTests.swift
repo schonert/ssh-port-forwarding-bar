@@ -57,7 +57,8 @@ final class SessionTests: XCTestCase {
             XCTAssertEqual(menu.list.configured.first?.connecting, true)
             try await waitFor { menu.list.configured.first?.isActive == true }
             menu.toggle([a])
-            XCTAssertEqual(menu.list.visible(showAll: false).map(\.id), ["demo"])
+            XCTAssertTrue(menu.list.visible(showAll: false).isEmpty)
+            XCTAssertEqual(menu.list.visible(showAll: true).map(\.id), ["demo", "idle"])
             XCTAssertEqual(menu.list.configured.first?.isActive, false)
             XCTAssertEqual(menu.list.configured.first?.ports.first?.enabled, false)
             var edited = b
@@ -77,6 +78,44 @@ final class SessionTests: XCTestCase {
         }
     }
 
+    func testEditorValidatesThenSavesAnActivePort() async throws {
+        try await withStub { stub, directory in
+            let model = MenuModel(directory: directory, sshExecutable: stub)
+            defer { model.stop() }
+            model.refresh()
+            try model.update { try $0.put(a, replacing: nil) }
+            try await waitFor { model.list.configured.first?.isActive == true }
+            let menu = MenuFixture(MenuPanel(model: model))
+            defer { menu.window.orderOut(nil) }
+            try await menu.waitForHeight(in: 158...162)
+            try menu.click(at: NSPoint(x: 70, y: menu.window.frame.height - 102))
+            try await menu.waitForHeight(in: 180...195)
+            let local = try XCTUnwrap(menu.find(NSTextField.self) { $0.isEnabled })
+            XCTAssertEqual(local.stringValue, "3001")
+
+            @MainActor func submit(_ value: String) async throws {
+                XCTAssertTrue(menu.window.makeFirstResponder(local))
+                let editor = try XCTUnwrap(local.currentEditor() as? NSTextView)
+                editor.selectAll(nil)
+                editor.insertText(value, replacementRange: editor.selectedRange())
+                try await Task.sleep(for: .milliseconds(50))
+                try menu.click(at: NSPoint(x: 300, y: 30))
+            }
+
+            try await submit("65536")
+            try await menu.waitForHeight(in: 200...232)
+            try menu.capture("invalid-port")
+            XCTAssertEqual(model.ports, [a])
+            try await submit("4000")
+            try await menu.waitForHeight(in: 158...162)
+            XCTAssertNil(local.window)
+            XCTAssertEqual(menu.find(NSTextField.self)?.stringValue, "")
+            XCTAssertEqual(model.ports.first?.local, 4000)
+            XCTAssertEqual(model.ports.first?.remote, a.remote)
+            try await waitFor { model.list.configured.first?.isActive == true }
+        }
+    }
+
     func testStartingTheLastHostScrollsItAboveExistingListeners() async throws {
         try await withStub { stub, directory in
             let aliases = (1...30).map { "node-\($0)" }
@@ -91,7 +130,7 @@ final class SessionTests: XCTestCase {
             try await waitFor { model.list.configured.first?.isActive == true }
             let menu = MenuFixture(MenuPanel(model: model, showAll: true))
             defer { menu.window.orderOut(nil) }
-            try await menu.waitForHeight(in: 520...560)
+            try await menu.waitForHeight(in: 475...477)
             let scroll = try XCTUnwrap(menu.find(NSScrollView.self))
             let document = try XCTUnwrap(scroll.documentView)
             document.scroll(NSPoint(x: 0, y: document.bounds.height - scroll.contentSize.height))
@@ -105,6 +144,18 @@ final class SessionTests: XCTestCase {
                 document.bounds.height > collapsedHeight && scroll.documentVisibleRect.maxY >= document.bounds.height - 1
             }
             try menu.capture("expanded-bottom")
+
+            try await Task.sleep(for: .milliseconds(100))
+            let addRow = NSPoint(x: 75, y: document.bounds.height - 18)
+            try menu.click(at: document.convert(addRow, to: nil))
+            try await waitFor {
+                document.bounds.height > collapsedHeight + 80 && scroll.documentVisibleRect.maxY >= document.bounds.height - 1
+            }
+            try menu.capture("editing-bottom")
+            try await Task.sleep(for: .milliseconds(100))
+            let cancel = NSPoint(x: document.bounds.width - 97, y: document.bounds.height - 22)
+            try menu.click(at: document.convert(cancel, to: nil))
+            try await waitFor { document.bounds.height < collapsedHeight + 80 }
 
             try model.update { try $0.put(last, replacing: nil) }
             XCTAssertEqual(model.list.configured.map(\.id), [last.host, first.host])

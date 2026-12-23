@@ -14,7 +14,7 @@ final class MenuWindowTests: XCTestCase {
         let updates = AppUpdates()
         let menu = MenuFixture(MenuPanel(model: model, updates: updates))
         defer { menu.window.orderOut(nil) }
-        try await menu.waitForHeight(in: 250...280)
+        try await menu.waitForHeight(in: 194...202)
         let frame = menu.window.frame
         let idle = try menu.capture("check-for-updates")
         XCTAssertTrue(updates.supportsGentleScheduledUpdateReminders)
@@ -34,7 +34,7 @@ final class MenuWindowTests: XCTestCase {
         for count in [9, 30] {
             let model = makeModel(count: count)
             try await checkReopen(MenuPanel(model: model), name: "\(count)",
-                                  compactHeight: 150...210, allHeight: count == 9 ? 390...470 : 520...560)
+                                  compactHeight: 150...210, allHeight: count == 9 ? 445...449 : 475...477)
         }
     }
 
@@ -44,18 +44,87 @@ final class MenuWindowTests: XCTestCase {
         model.ports = [port]
         model.states = [port.id: .listening]
         try await checkReopen(MenuPanel(model: model), name: "active",
-                              compactHeight: 210...250, allHeight: 490...560)
+                              compactHeight: 194...202, allHeight: 458...462)
+    }
+
+    func testDisclosureStaysUnderPointerWhenActiveHostsAlreadyScroll() async throws {
+        let model = makeModel(count: 30)
+        for i in 1...4 {
+            let port = try Forward.make(host: "node-\(i)", local: "\(8000 + i)", remote: "", label: "Preview")
+            model.ports.append(port)
+            model.states[port.id] = .listening
+        }
+        let menu = MenuFixture(MenuPanel(model: model))
+        defer { menu.window.orderOut(nil) }
+        try await menu.waitForHeight(in: 475...477)
+        let compact = menu.window.frame
+        let scroll = try XCTUnwrap(menu.find(NSScrollView.self))
+        let document = try XCTUnwrap(scroll.documentView)
+        document.scroll(NSPoint(x: 0, y: document.bounds.height - scroll.contentSize.height))
+        try await Task.sleep(for: .milliseconds(100))
+        let offset = scroll.documentVisibleRect.minY
+        XCTAssertGreaterThan(offset, 0)
+
+        let chevron = menu.window.convertPoint(toScreen: NSPoint(x: 326, y: 24))
+        try menu.click(at: menu.window.convertPoint(fromScreen: chevron))
+        try await menu.waitForHeight(in: 587...589)
+        XCTAssertEqual(menu.window.frame.maxY, compact.maxY)
+        XCTAssertEqual(scroll.documentVisibleRect.minY, offset)
+        try menu.click(at: menu.window.convertPoint(fromScreen: chevron))
+        try await menu.waitForHeight(in: compact.height...compact.height)
+        XCTAssertEqual(menu.window.frame, compact)
+        XCTAssertEqual(scroll.documentVisibleRect.minY, offset)
+    }
+
+    func testConnectingKeepsSwitchFixedAndReturnsLeadingSpaceToPort() async throws {
+        let model = makeModel(count: 2)
+        let port = try Forward.make(host: "node-2", local: "3010", remote: "3000", label: "Development web server")
+        model.ports = [port]
+        model.states = [port.id: .listening]
+        let menu = MenuFixture(MenuPanel(model: model))
+        defer { menu.window.orderOut(nil) }
+        try await menu.waitForHeight(in: 194...202)
+        let frame = menu.window.frame
+        let leadingEdge = NSPoint(x: 26, y: frame.height - 102)
+        func switchFrame() throws -> NSRect {
+            let control = try XCTUnwrap(menu.find(NSSwitch.self))
+            return control.convert(control.bounds, to: nil)
+        }
+        let original = try switchFrame()
+
+        model.states[port.id] = .connecting
+        try await Task.sleep(for: .milliseconds(220))
+        XCTAssertEqual(try switchFrame(), original)
+        // The spinner takes the trash button's place but has no click action.
+        try menu.click(at: leadingEdge)
+        try await menu.waitForHeight(in: frame.height...frame.height)
+        XCTAssertNil(model.error)
+        XCTAssertEqual(model.ports, [port])
+
+        model.states[port.id] = .listening
+        try await Task.sleep(for: .milliseconds(220))
+        XCTAssertEqual(try switchFrame(), original)
+        XCTAssertEqual(menu.window.frame, frame)
+        // At rest the number is back at the leading edge and opens the editor.
+        try menu.click(at: leadingEdge)
+        try await menu.waitForHeight(in: 215...235)
+        XCTAssertNil(menu.find(NSSwitch.self))
     }
 
     func testDisablingLastPortKeepsHostExpandedAndReopeningRestoresDefault() async throws {
         let model = makeModel(count: 2)
-        var port = try Forward.make(host: "node-2", local: "8081", remote: "", label: "Preview", enabled: false)
+        var port = try Forward.make(host: "node-2", local: "8081", remote: "", label: "Preview")
         model.ports = [port]
+        model.states = [port.id: .listening]
         let menu = MenuFixture(MenuPanel(model: model))
         defer { menu.window.orderOut(nil) }
-        try await menu.waitForHeight(in: 210...250)
+        try await menu.waitForHeight(in: 194...202)
         let expandedHeight = menu.window.frame.height
-        let inactive = try menu.capture("only-port-off")
+        port.enabled = false
+        model.ports = [port]
+        model.states = [:]
+        try await menu.waitForHeight(in: expandedHeight...expandedHeight)
+        XCTAssertEqual(menu.find(NSSwitch.self)?.state, .off)
 
         port.enabled = true
         model.ports = [port]
@@ -72,13 +141,106 @@ final class MenuWindowTests: XCTestCase {
         try await menu.waitForHeight(in: expandedHeight...expandedHeight)
         XCTAssertEqual(menu.find(NSSwitch.self)?.state, .off)
 
-        try menu.click(at: NSPoint(x: 70, y: expandedHeight - 26))
-        try await menu.waitForHeight(in: 140...180)
+        try await Task.sleep(for: .milliseconds(300))
+        try menu.capture("only-port-off")
+
+        try menu.click(at: NSPoint(x: 70, y: expandedHeight - 70))
+        try await menu.waitForHeight(in: 120...130)
         menu.window.orderOut(nil)
-        try await menu.waitForHeight(in: expandedHeight...expandedHeight)
+        try await menu.waitForHeight(in: 145...165)
         menu.window.orderBack(nil)
-        try await menu.waitForHeight(in: expandedHeight...expandedHeight)
-        XCTAssertEqual(try menu.capture("only-port-reopened"), inactive)
+        try await menu.waitForHeight(in: 145...165)
+        XCTAssertNil(menu.find(NSSwitch.self))
+        try menu.showAllHosts()
+        try await menu.waitForHeight(in: 295...310)
+        XCTAssertEqual(menu.find(NSSwitch.self)?.state, .off)
+        try menu.capture("only-port-reopened")
+    }
+
+    func testSearchFromActiveHostsFindsInactivePortsAndClearsOnReopen() async throws {
+        let model = makeModel(count: 3)
+        let active = try Forward.make(host: "node-1", local: "3000", remote: "", label: "Web")
+        let inactive = try Forward.make(host: "node-2", local: "15432", remote: "5432",
+                                        label: "Database", enabled: false)
+        model.ports = [active, inactive]
+        model.states = [active.id: .listening]
+        let menu = MenuFixture(MenuPanel(model: model))
+        defer { menu.window.orderOut(nil) }
+        try await menu.waitForHeight(in: 194...202)
+        let compact = menu.window.frame
+        let search = try XCTUnwrap(menu.find(NSTextField.self))
+        XCTAssertEqual(menu.find(NSSwitch.self)?.state, .on)
+
+        XCTAssertTrue(menu.window.makeFirstResponder(search))
+        let editor = try XCTUnwrap(search.currentEditor() as? NSTextView)
+        editor.insertText("5432", replacementRange: editor.selectedRange())
+        try await menu.waitForHeight(in: 155...165)
+        XCTAssertEqual(menu.find(NSSwitch.self)?.state, .off)
+        XCTAssertEqual(menu.window.frame.maxY, compact.maxY)
+        try menu.capture("search-inactive")
+        try menu.click(at: NSPoint(x: 287, y: menu.window.frame.height - 25))
+        try await menu.waitForHeight(in: 194...202)
+        XCTAssertEqual(menu.window.frame, compact)
+        XCTAssertEqual(search.stringValue, "")
+        XCTAssertEqual(menu.find(NSSwitch.self)?.state, .on)
+
+        let field = try XCTUnwrap(search.currentEditor() as? NSTextView)
+        field.insertText("missing", replacementRange: field.selectedRange())
+        try await menu.waitForHeight(in: 110...120)
+        XCTAssertNil(menu.find(NSSwitch.self))
+        menu.window.orderOut(nil)
+        try await menu.waitForHeight(in: 194...202)
+        menu.window.orderBack(nil)
+        try await menu.waitForHeight(in: 194...202)
+        XCTAssertEqual(menu.find(NSTextField.self)?.stringValue, "")
+        XCTAssertEqual(menu.find(NSSwitch.self)?.state, .on)
+    }
+
+    func testSearchAndEditInactivePort() async throws {
+        let model = makeModel(count: 30)
+        let port = try Forward.make(host: "node-30", local: "8081", remote: "80", label: "Preview", enabled: false)
+        model.ports = [port]
+        let menu = MenuFixture(MenuPanel(model: model))
+        defer { menu.window.orderOut(nil) }
+        try await menu.waitForHeight(in: 145...165)
+        try menu.showAllHosts()
+        try await menu.waitForHeight(in: 475...477)
+
+        let search = try XCTUnwrap(menu.find(NSTextField.self))
+        XCTAssertTrue(menu.window.makeFirstResponder(search))
+        let editor = try XCTUnwrap(search.currentEditor() as? NSTextView)
+        editor.insertText("preview", replacementRange: editor.selectedRange())
+        try await menu.waitForHeight(in: 155...165)
+        XCTAssertEqual(menu.find(NSSwitch.self)?.state, .off)
+        try menu.click(at: NSPoint(x: 70, y: menu.window.frame.height - 102))
+        try await menu.waitForHeight(in: 180...195)
+        try menu.capture("editing-result")
+        XCTAssertNil(menu.find(NSSwitch.self))
+        try menu.click(at: NSPoint(x: 244, y: menu.window.frame.height - 157))
+        try await menu.waitForHeight(in: 155...165)
+        XCTAssertEqual(search.stringValue, "preview")
+        XCTAssertEqual(menu.find(NSSwitch.self)?.state, .off)
+        try menu.click(at: NSPoint(x: 287, y: menu.window.frame.height - 25))
+        try await menu.waitForHeight(in: 475...477)
+        XCTAssertEqual(search.stringValue, "")
+        XCTAssertEqual(model.ports, [port])
+    }
+
+    func testListenerLostWhileMenuIsClosedIsHiddenOnReopen() async throws {
+        let model = makeModel(count: 2)
+        let port = try Forward.make(host: "node-1", local: "8080", remote: "", label: "Web")
+        model.ports = [port]
+        model.states = [port.id: .listening]
+        let menu = MenuFixture(MenuPanel(model: model))
+        defer { menu.window.orderOut(nil) }
+        try await menu.waitForHeight(in: 194...202)
+        menu.window.orderOut(nil)
+        try await menu.waitForHeight(in: 194...202)
+        model.states = [port.id: .failed("Connection lost")]
+        try await Task.sleep(for: .milliseconds(100))
+        menu.window.orderBack(nil)
+        try await menu.waitForHeight(in: 145...165)
+        XCTAssertNil(menu.find(NSSwitch.self))
     }
 
     private func makeModel(count: Int) -> MenuModel {
@@ -96,31 +258,35 @@ final class MenuWindowTests: XCTestCase {
         let compact = menu.window.frame
         let first = try menu.capture("first-open-\(name)")
 
-        try menu.clickHostFilter()
+        try menu.showAllHosts()
         try await menu.waitForHeight(in: allHeight)
         let expanded = menu.window.frame
         XCTAssertEqual(expanded.maxY, compact.maxY)
         try menu.capture("hosts-\(name)")
-        let control = try XCTUnwrap(menu.find(NSSwitch.self))
+        let control = try XCTUnwrap(menu.find(NSTextField.self))
         XCTAssertTrue(menu.window.makeFirstResponder(control))
-        XCTAssertTrue(menu.window.firstResponder === control)
+        XCTAssertNotNil(control.currentEditor())
 
         // Leave the SwiftUI view attached. Simulate AppKit restoring the last visible
         // frame even if the menu already reset its content while hidden.
         menu.window.orderOut(nil)
         try await menu.waitForHeight(in: compactHeight)
+        XCTAssertNil(control.currentEditor())
         menu.window.setFrame(expanded, display: false)
         menu.window.orderBack(nil)
         try await menu.waitForHeight(in: compactHeight)
         XCTAssertEqual(menu.window.frame, compact)
-        XCTAssertFalse(menu.window.firstResponder === control)
+        XCTAssertEqual(menu.find(NSTextField.self)?.stringValue, "")
         let reopened = try menu.capture("reopened-\(name)")
         XCTAssertEqual(first, reopened, "Reopening changed the rendered \(name) menu")
 
-        try menu.clickHostFilter()
+        let chevron = menu.window.convertPoint(toScreen: NSPoint(x: 326, y: 24))
+        try menu.click(at: menu.window.convertPoint(fromScreen: chevron))
         try await menu.waitForHeight(in: expanded.height...expanded.height)
-        try menu.clickHostFilter()
+        // Hit the very same screen coordinate to hide the extra hosts.
+        try menu.click(at: menu.window.convertPoint(fromScreen: chevron))
         try await menu.waitForHeight(in: compact.height...compact.height)
+        XCTAssertEqual(menu.window.frame, compact)
     }
 }
 
@@ -146,19 +312,29 @@ final class MenuFixture {
     }
 
     func waitForHeight(in range: ClosedRange<CGFloat>, file: StaticString = #filePath, line: UInt = #line) async throws {
+        // A frame can enter the expected range while the disclosure is still moving.
+        // Give the window and search field another layout pass before capturing.
+        var previousFit: NSRect?
         for _ in 0..<100 {
             try await Task.sleep(for: .milliseconds(20))
             view.layoutSubtreeIfNeeded()
-            if range.contains(window.frame.height) && abs(window.frame.height - view.fittingSize.height) < 1 { break }
+            let frame = window.frame
+            guard range.contains(frame.height), abs(frame.height - view.fittingSize.height) < 1 else {
+                previousFit = nil
+                continue
+            }
+            if frame == previousFit {
+                XCTAssertEqual(frame.width, 350, file: file, line: line)
+                return
+            }
+            previousFit = frame
         }
-        XCTAssertEqual(window.frame.width, 350, file: file, line: line)
-        XCTAssertTrue(range.contains(window.frame.height), "Expected \(range), got \(window.frame.height)", file: file, line: line)
-        XCTAssertEqual(window.frame.height, view.fittingSize.height, accuracy: 1, file: file, line: line)
+        XCTFail("Expected a stable height in \(range), got \(window.frame.height) (content \(view.fittingSize.height))",
+                file: file, line: line)
     }
 
-    func clickHostFilter() throws {
-        // Center of the row immediately above the two fixed footer controls.
-        try click(at: NSPoint(x: 75, y: 97))
+    func showAllHosts() throws {
+        try click(at: NSPoint(x: 75, y: 24))
     }
 
     func click(at point: NSPoint) throws {
@@ -170,9 +346,10 @@ final class MenuFixture {
         }
     }
 
-    func find<T: NSView>(_ type: T.Type, in parent: NSView? = nil) -> T? {
+    func find<T: NSView>(_ type: T.Type, in parent: NSView? = nil, matching: (T) -> Bool = { _ in true }) -> T? {
         for child in (parent ?? view).subviews {
-            if let match = child as? T ?? find(type, in: child) { return match }
+            if let match = child as? T, matching(match) { return match }
+            if let match = find(type, in: child, matching: matching) { return match }
         }
         return nil
     }

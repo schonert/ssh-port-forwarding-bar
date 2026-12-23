@@ -6,10 +6,10 @@ final class HostListTests: XCTestCase {
     let off = Forward(host: "web", local: 4000, remote: 4000, label: "", enabled: false)
     let api = Forward(host: "api", local: 5000, remote: 5000, label: "", enabled: true)
 
-    func testCompactShowsAllConfiguredHostsAndOnlyCountsListenersAsActive() {
+    func testCompactShowsOnlyHostsWithListenersAndCountsTheirActivePorts() {
         let list = HostList(aliases: ["unused", "web", "api"], ports: [web, off, api],
                             states: [web.id: .listening, api.id: .failed("Busy")])
-        XCTAssertEqual(list.visible(showAll: false).map(\.id), ["api", "web"])
+        XCTAssertEqual(list.visible(showAll: false).map(\.id), ["web"])
         XCTAssertEqual(list.configured.first?.hasError, true)
         XCTAssertEqual(list.configured.first?.isActive, false)
         XCTAssertEqual(list.configured.last?.ports, [web, off])
@@ -18,22 +18,35 @@ final class HostListTests: XCTestCase {
         XCTAssertEqual(list.visible(showAll: true).map(\.id), ["api", "web", "unused"])
     }
 
-    func testDisabledForwardKeepsHostVisibleAndIgnoresStaleListener() {
+    func testDisabledForwardIgnoresStaleListenerAndRemainsAvailableUnderAllHosts() {
         let list = HostList(aliases: ["empty"], ports: [off], states: [off.id: .listening])
-        XCTAssertEqual(list.visible(showAll: false).map(\.id), ["web"])
+        XCTAssertTrue(list.visible(showAll: false).isEmpty)
         XCTAssertEqual(list.configured.first?.ports, [off])
         XCTAssertEqual(list.configured.first?.status(off), .off)
         XCTAssertEqual(list.configured.first?.isActive, false)
         XCTAssertEqual(list.visible(showAll: true).map(\.id), ["web", "empty"])
     }
 
-    func testListenerChangesDoNotMoveHostBetweenLists() {
+    func testOpenMenuCanKeepAHostThroughStatusChanges() {
         for status in [PortStatus.connecting, .listening, .failed("Offline"), .listening, .off] {
             let list = HostList(aliases: ["web", "web"], ports: [web], states: [web.id: status])
-            XCTAssertEqual(list.visible(showAll: false).map(\.id), ["web"])
+            XCTAssertEqual(list.visible(showAll: false).map(\.id), status == .listening ? ["web"] : [])
+            XCTAssertEqual(list.visible(showAll: false, keeping: ["web"]).map(\.id), ["web"])
             XCTAssertEqual(list.configured.first?.isActive, status == .listening)
             XCTAssertEqual(list.visible(showAll: true).map(\.id), ["web"])
         }
+    }
+
+    func testSearchMatchesAliasesPortsAndLabelsWithoutHidingOtherPortsOnTheHost() {
+        let list = HostList(aliases: ["unused", "web"], ports: [web, off, api], states: [:])
+        for query in [" WEB ", "3000", "3001", "4000", "site"] {
+            let hosts = list.visible(showAll: true, query: query)
+            XCTAssertEqual(hosts.map(\.id), ["web"])
+            XCTAssertEqual(hosts.first?.ports, [web, off])
+        }
+        XCTAssertEqual(list.visible(showAll: true, query: "UNUSED").map(\.id), ["unused"])
+        XCTAssertTrue(list.visible(showAll: true, query: "missing").isEmpty)
+        XCTAssertEqual(list.visible(showAll: true, query: "  ").map(\.id), ["api", "web", "unused"])
     }
 
     func testInvalidPortsAndMultilineLabelsAreRefused() throws {
