@@ -48,19 +48,30 @@ final class MenuWindowTests: XCTestCase {
     }
 
     func testDisclosureStaysUnderPointerWhenActiveHostsAlreadyScroll() async throws {
+        try await checkScrolledDisclosure(animated: true)
+    }
+
+    func testDisclosureStaysUnderPointerWithoutAnimation() async throws {
+        try await checkScrolledDisclosure(animated: false)
+    }
+
+    private func checkScrolledDisclosure(animated: Bool) async throws {
         let model = makeModel(count: 30)
         for i in 1...4 {
             let port = try Forward.make(host: "node-\(i)", local: "\(8000 + i)", remote: "", label: "Preview")
             model.ports.append(port)
             model.states[port.id] = .listening
         }
-        let menu = MenuFixture(MenuPanel(model: model))
+        let menu = MenuFixture(MenuPanel(model: model).transaction {
+            if !animated { $0.animation = nil }
+        })
         defer { menu.window.orderOut(nil) }
         try await menu.waitForHeight(in: 475...477)
         let compact = menu.window.frame
         let scroll = try XCTUnwrap(menu.find(NSScrollView.self))
         let document = try XCTUnwrap(scroll.documentView)
-        document.scroll(NSPoint(x: 0, y: document.bounds.height - scroll.contentSize.height))
+        let compactContentHeight = document.bounds.height
+        document.scroll(NSPoint(x: 0, y: compactContentHeight - scroll.contentSize.height))
         try await Task.sleep(for: .milliseconds(100))
         let offset = scroll.documentVisibleRect.minY
         XCTAssertGreaterThan(offset, 0)
@@ -69,10 +80,12 @@ final class MenuWindowTests: XCTestCase {
         try menu.click(at: menu.window.convertPoint(fromScreen: chevron))
         try await menu.waitForHeight(in: 587...589)
         XCTAssertEqual(menu.window.frame.maxY, compact.maxY)
+        XCTAssertGreaterThan(document.bounds.height, compactContentHeight)
         XCTAssertEqual(scroll.documentVisibleRect.minY, offset)
         try menu.click(at: menu.window.convertPoint(fromScreen: chevron))
         try await menu.waitForHeight(in: compact.height...compact.height)
         XCTAssertEqual(menu.window.frame, compact)
+        XCTAssertEqual(document.bounds.height, compactContentHeight)
         XCTAssertEqual(scroll.documentVisibleRect.minY, offset)
     }
 
@@ -296,7 +309,7 @@ final class MenuFixture {
     let window: NSWindow
     let view: NSView
 
-    init(_ panel: MenuPanel, dark: Bool = false, backdrop: Color = .clear) {
+    init(_ panel: some View, dark: Bool = false, backdrop: Color = .clear) {
         _ = NSApplication.shared
         let host = NSHostingView(rootView: panel
             .background(backdrop)

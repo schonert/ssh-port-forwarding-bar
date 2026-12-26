@@ -336,13 +336,14 @@ struct MenuPanel: View {
 }
 
 // Animate the measured viewport so the menu window grows down from the same
-// disclosure row. Keep the extra rows mounted until the last frame of closing.
+// disclosure row.
 private struct HostScroll<Primary: View, Additional: View>: View, Animatable {
     var progress: CGFloat
     @ViewBuilder var primary: Primary
     @ViewBuilder var additional: Additional
     @State private var primaryHeight: CGFloat = 0
     @State private var additionalHeight: CGFloat = 0
+    @State private var keepAdditionalRows = false
 
     var animatableData: CGFloat {
         get { progress }
@@ -357,7 +358,7 @@ private struct HostScroll<Primary: View, Additional: View>: View, Animatable {
             VStack(spacing: 0) {
                 primary
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { primaryHeight = $0 }
-                if progress > 0 {
+                if progress > 0 || keepAdditionalRows {
                     additional
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { additionalHeight = $0 }
                 }
@@ -366,6 +367,11 @@ private struct HostScroll<Primary: View, Additional: View>: View, Animatable {
         }
         .scrollIndicatorsFlash(trigger: progress == 1)
         .frame(height: (compact + reveal * progress).rounded())
+        .onChange(of: progress > 0, initial: true) { _, visible in
+            // Let AppKit shrink the viewport before removing rows. When closing
+            // in one frame it otherwise clamps the offset against the old height.
+            DispatchQueue.main.async { keepAdditionalRows = visible }
+        }
     }
 }
 
